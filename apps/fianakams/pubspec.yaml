@@ -1,0 +1,40 @@
+name: fianakams
+description: "Gestion familiale d'une entreprise agricole (Android, iOS, web)."
+publish_to: 'none'
+
+version: 0.0.1+1
+
+# Flutter 3.41.9 (Dart 3.11.5) fige meta 1.17.0 : les versions plus récentes de
+# go_router (18.x), flutter_riverpod (3.4.x) et drift_dev (2.35.x) exigent
+# Dart 3.12 / Flutter 3.44. Revoir ces bornes lors d'une montée de Flutter.
+environment:
+  sdk: ">=3.11.5 <4.0.0"
+  flutter: ">=3.41.9"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.9
+  dio: ^5.11.1
+  # drift et drift_dev doivent rester alignés sur la même version mineure.
+  drift: ">=2.34.4 <2.35.0"
+  drift_flutter: ^0.3.1
+  flutter_riverpod: ^3.3.2
+  go_router: ^17.5.0
+  intl: ^0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  build_runner: ^2.15.1
+  drift_dev: ">=2.34.0 <2.35.0"
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fixtures/

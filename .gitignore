@@ -1,0 +1,17 @@
+# Node / TypeScript
+node_modules/
+**/cdk.out/
+*.tsbuildinfo
+coverage/
+
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+*.pem
+
+# Systèmes et éditeurs
+.DS_Store
+.idea/
+.vscode/
+*.iml

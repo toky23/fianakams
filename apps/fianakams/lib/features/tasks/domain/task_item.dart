@@ -1,0 +1,80 @@
+import 'package:flutter/foundation.dart';
+
+import '../../farms/domain/farm.dart';
+
+enum TaskStatus {
+  todo('À faire'),
+  inProgress('En cours'),
+  submitted('Soumise à validation'),
+  done('Terminée'),
+  cancelled('Annulée');
+
+  const TaskStatus(this.label);
+  final String label;
+
+  bool get isOpen => this == todo || this == inProgress || this == submitted;
+
+  static TaskStatus fromJson(String value) => switch (value) {
+    'todo' => TaskStatus.todo,
+    'in_progress' => TaskStatus.inProgress,
+    'submitted' => TaskStatus.submitted,
+    'done' => TaskStatus.done,
+    'cancelled' => TaskStatus.cancelled,
+    _ => throw FormatException('État de tâche inconnu : $value'),
+  };
+}
+
+enum TaskPriority {
+  low('Basse'),
+  normal('Normale'),
+  high('Haute');
+
+  const TaskPriority(this.label);
+  final String label;
+
+  static TaskPriority fromJson(String value) => switch (value) {
+    'low' => TaskPriority.low,
+    'normal' => TaskPriority.normal,
+    'high' => TaskPriority.high,
+    _ => throw FormatException('Priorité inconnue : $value'),
+  };
+}
+
+@immutable
+class TaskItem {
+  const TaskItem({
+    required this.id,
+    required this.organizationId,
+    required this.farmId,
+    required this.activity,
+    required this.title,
+    required this.assigneeUserId,
+    required this.localDate,
+    required this.priority,
+    required this.status,
+  });
+
+  factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
+    id: json['id'] as String,
+    organizationId: json['organizationId'] as String,
+    farmId: json['farmId'] as String,
+    activity: Activity.fromJson(json['activity'] as String),
+    title: json['title'] as String,
+    assigneeUserId: json['assigneeUserId'] as String,
+    localDate: json['localDate'] as String,
+    priority: TaskPriority.fromJson(json['priority'] as String),
+    status: TaskStatus.fromJson(json['status'] as String),
+  );
+
+  final String id;
+  final String organizationId;
+  final String farmId;
+  final Activity activity;
+  final String title;
+  final String assigneeUserId;
+
+  /// Date métier `YYYY-MM-DD` dans le fuseau de l'exploitation.
+  final String localDate;
+  final TaskPriority priority;
+  final TaskStatus status;
+}

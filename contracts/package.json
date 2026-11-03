@@ -1,0 +1,12 @@
+{
+  "name": "@fianakams/contracts",
+  "private": true,
+  "scripts": {
+    "lint": "REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_UPDATE_NOTICE=true redocly lint openapi.yaml --config redocly.yaml",
+    "typecheck": "echo 'contracts: rien à compiler'",
+    "test": "echo 'contracts: contrôlé par redocly lint et les tests de contrat du backend'"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.72.1"
+  }
+}

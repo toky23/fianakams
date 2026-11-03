@@ -1,0 +1,1876 @@
+openapi: 3.1.0
+info:
+  title: API Fianakams
+  version: 0.1.0
+  summary: Contrat REST versionné de Fianakams (étape 0 — socle multi-fermes).
+  description: |
+    Contrat de référence entre le client Flutter et le backend.
+
+    Étape 0 : seules les routes de lecture du socle sont décrites et implémentées.
+    Les mutations (fermes, terrains, finance, tâches, synchronisation, pièces
+    jointes, assistant) seront ajoutées ici avant leur implémentation, avec
+    `Idempotency-Key` pour les commandes à effet et `If-Match` pour les `PATCH`.
+    Une mutation opérationnelle exigera toujours une ferme explicite : l'absence
+    de `farmId` ne signifie jamais « toutes les fermes ».
+
+    Portée : entreprise familiale → fermes → terrains → parcelles. Les listes
+    opérationnelles sont servies sous `/farms/{farmId}/…`, filtrées côté
+    serveur selon les droits de l'appelant (permission `farms.all` ou
+    affectation active). La vue consolidée est une route distincte qui renvoie
+    la liste effective des fermes incluses.
+
+    Conventions :
+    - identifiants UUID ; dates métier `YYYY-MM-DD` dans le fuseau de la ferme ;
+      horodatages ISO 8601 UTC ;
+    - montants en entiers de sous-unités de la devise (aucun flottant) ;
+    - surfaces en hectares et coordonnées en chaînes décimales exactes ;
+    - listes paginées par curseur opaque, ordre stable ;
+    - un objet d'une autre entreprise, d'une ferme non affectée ou inexistant
+      répond 404 (politique uniforme) ; 403 n'est utilisé que pour une action
+      refusée sur une ferme déjà accessible.
+
+    Authentification : JWT Cognito (`Authorization: Bearer`). En mode local
+    uniquement (`FIANAKAMS_MODE=local`), le serveur de développement accepte
+    l'en-tête `X-Fianakams-Local-User` à la place du JWT ; cet en-tête est
+    ignoré et refusé dans tout autre mode.
+  license:
+    name: Propriétaire
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:3000
+    description: Serveur local de développement (données fictives)
+security:
+  - cognitoJwt: []
+tags:
+  - name: system
+    description: Disponibilité du service.
+  - name: organization
+    description: Entreprises et appartenances.
+  - name: farms
+    description: Fermes, terrains, affectations et vue consolidée.
+  - name: crops
+    description: Parcelles et cycles de culture.
+  - name: livestock
+    description: Lots d'animaux.
+  - name: tasks
+    description: Travail quotidien.
+  - name: weather
+    description: Météo extérieure par site et suggestions à examiner.
+  - name: land-acquisitions
+    description: |
+      Suivi des acquisitions foncières (faits, étapes, pièces et coûts). Le modèle
+      d'étapes reprend le processus de la famille et ne certifie aucune procédure
+      légale ni la validité d'un titre.
+  - name: notifications
+    description: Centre de notifications interne.
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: État du service
+      tags: [system]
+      security: []
+      responses:
+        '200':
+          description: Service disponible.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/me/organizations:
+    get:
+      operationId: listMyOrganizations
+      summary: Entreprises de l'utilisateur connecté
+      tags: [organization]
+      responses:
+        '200':
+          description: Entreprises dont l'utilisateur est membre actif.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyOrganizationList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms:
+    get:
+      operationId: listMyFarms
+      summary: Fermes accessibles à l'utilisateur
+      tags: [farms]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Fermes actives accessibles et droit de consolidation.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyFarmList'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}:
+    get:
+      operationId: getFarm
+      summary: Fiche d'une ferme accessible
+      tags: [farms]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+      responses:
+        '200':
+          description: Ferme et droits locaux de l'appelant.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyFarm'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/lands:
+    get:
+      operationId: listLands
+      summary: Terrains d'une ferme et surfaces occupées
+      tags: [farms]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de terrains.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LandPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/members:
+    get:
+      operationId: listFarmMembers
+      summary: Personnes affectées à une ferme (responsables uniquement)
+      tags: [farms]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page d'affectations actives.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FarmMemberPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/plots:
+    get:
+      operationId: listPlots
+      summary: Parcelles d'une ferme
+      tags: [crops]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de parcelles.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlotPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/animal-batches:
+    get:
+      operationId: listAnimalBatches
+      summary: Lots d'animaux d'une ferme
+      tags: [livestock]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de lots.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnimalBatchPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks:
+    get:
+      operationId: listTasks
+      summary: Tâches d'une ferme
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de tâches, triées par date locale puis identifiant.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/weather:
+    get:
+      operationId: getFarmWeather
+      summary: Météo extérieure d'une ferme ou d'un terrain
+      description: |
+        Les coordonnées proviennent de la fiche autorisée (terrain s'il a un
+        emplacement propre, sinon ferme), jamais de la requête. Le fournisseur
+        est appelé côté serveur. Une indisponibilité du fournisseur répond 200
+        avec `availability` explicite et ne bloque aucune saisie. Les
+        suggestions ne sont produites que depuis des règles actives validées
+        et une copie non périmée ; elles ne modifient aucune tâche.
+      tags: [weather]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - name: landId
+          in: query
+          required: false
+          description: Terrain de la ferme dont on veut la météo.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Rapport météo, éventuellement sans données.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeatherReport'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/consolidated/overview:
+    get:
+      operationId: getConsolidatedOverview
+      summary: Vue « Toutes les fermes » limitée aux fermes autorisées
+      tags: [farms]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Agrégats opérationnels et liste effective des fermes incluses.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsolidatedOverview'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/land-acquisitions:
+    get:
+      operationId: listLandAcquisitions
+      summary: Dossiers d'acquisition foncière visibles
+      description: |
+        Dossiers de portée ferme (ferme de destination accessible) et, avec
+        `acquisition.central`, dossiers de portée entreprise. `sellerPayment` est
+        `null` sans `acquisition.finance.read`.
+      tags: [land-acquisitions]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: destination
+          in: query
+          required: false
+          description: Ferme de destination, ou `none` pour les dossiers sans ferme.
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/Uuid'
+              - type: string
+                enum: [none]
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AcquisitionStatus'
+        - name: responsibleUserId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Uuid'
+        - name: dueBefore
+          in: query
+          required: false
+          description: Prochaine échéance ouverte au plus tard à cette date.
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de dossiers.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LandAcquisitionPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/land-acquisitions/{acquisitionId}:
+    get:
+      operationId: getLandAcquisition
+      summary: Fiche d'un dossier (étapes, relances, interlocuteurs, pièces)
+      description: Contacts et pièces sensibles masqués sans `acquisition.documents.read`.
+      tags: [land-acquisitions]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/AcquisitionId'
+      responses:
+        '200':
+          description: Dossier.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LandAcquisitionDetail'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/land-acquisitions/{acquisitionId}/financial-summary:
+    get:
+      operationId: getLandAcquisitionFinancialSummary
+      summary: Synthèse financière calculée depuis les documents et règlements
+      description: |
+        Prix courant, règlement vendeur, frais validés/payés, engagé et payé net,
+        avances familiales. Aucun montant n'est ressaisi dans le dossier.
+      tags: [land-acquisitions]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/AcquisitionId'
+      responses:
+        '200':
+          description: Synthèse.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcquisitionFinancialSummary'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/notifications:
+    get:
+      operationId: listNotifications
+      summary: Notifications de l'utilisateur connecté sur ses fermes accessibles
+      tags: [notifications]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de notifications, les plus récentes d'abord.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton d'accès Cognito vérifié par l'autoriseur JWT d'API Gateway.
+  headers:
+    RequestId:
+      description: Identifiant de requête à communiquer au support.
+      schema:
+        type: string
+  parameters:
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    FarmId:
+      name: farmId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    AcquisitionId:
+      name: acquisitionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Taille de page (1 à 100, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Curseur opaque renvoyé par la page précédente.
+      schema:
+        type: string
+        maxLength: 512
+  responses:
+    ValidationFailed:
+      description: Requête invalide.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthenticated:
+      description: Session absente, invalide ou expirée.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Action refusée sur une ressource accessible (droit local insuffisant).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Objet absent ou inaccessible.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: Limite de débit atteinte ; réessayer plus tard.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Erreur interne, sans détail technique.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotImplemented:
+      description: Fonction pas encore disponible dans ce mode (ex. persistance DynamoDB).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+    LocalDate:
+      type: string
+      format: date
+      description: Date métier `YYYY-MM-DD` dans le fuseau de la ferme.
+    Timestamp:
+      type: string
+      format: date-time
+      description: Horodatage ISO 8601 UTC.
+    Hectares:
+      type: string
+      pattern: '^\d{1,6}(\.\d{1,4})?$'
+      description: Surface exacte en hectares, 4 décimales au plus, comprise entre 0 (exclu) et 100 000 ha.
+    NullableNumber:
+      oneOf:
+        - type: number
+        - type: 'null'
+      description: Valeur absente chez le fournisseur ; jamais remplacée par zéro.
+    GeoPoint:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude, isExample]
+      properties:
+        latitude:
+          type: string
+          pattern: '^-?\d{1,3}(\.\d{1,6})?$'
+        longitude:
+          type: string
+          pattern: '^-?\d{1,3}(\.\d{1,6})?$'
+        isExample:
+          type: boolean
+          description: Coordonnées d'exemple, non vérifiées sur le terrain.
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - BUSINESS_RULE_VIOLATION
+            - RATE_LIMITED
+            - INTERNAL_ERROR
+            - NOT_IMPLEMENTED
+        message:
+          type: string
+          description: Message lisible en français.
+        fieldErrors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        requestId:
+          type: string
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, mode, version, time]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        mode:
+          type: string
+          enum: [local, aws]
+          description: '`local` signifie données fictives en mémoire.'
+        version:
+          type: string
+        time:
+          $ref: '#/components/schemas/Timestamp'
+    Role:
+      type: string
+      enum: [admin, family_member, operations_manager, employee]
+    OrganizationPermission:
+      type: string
+      enum:
+        [
+          farms.all,
+          farms.consolidated,
+          finance.organization,
+          acquisition.read,
+          acquisition.manage,
+          acquisition.central,
+          acquisition.finance.read,
+          acquisition.documents.read,
+        ]
+      description: |
+        `farms.all` : toutes les fermes sans affectation ; `farms.consolidated` :
+        vue « Toutes les fermes » sur les fermes accessibles ; `finance.organization` :
+        objets financiers centraux (apports, frais généraux, comptes partagés) ;
+        `acquisition.*` : droits séparés des dossiers fonciers (`central` pour les
+        dossiers de portée entreprise sans ferme de destination).
+    Organization:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          name,
+          currencyCode,
+          currencyDecimals,
+          timezone,
+          isFictitious,
+          createdAt,
+          updatedAt,
+          createdBy,
+          version,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        currencyCode:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Code ISO 4217. Les données fictives utilisent `XTS` (code réservé aux tests).
+        currencyDecimals:
+          type: integer
+          minimum: 0
+          maximum: 4
+        timezone:
+          type: string
+          description: Fuseau IANA par défaut de l'entreprise.
+        isFictitious:
+          type: boolean
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        createdBy:
+          $ref: '#/components/schemas/Uuid'
+        version:
+          type: integer
+          minimum: 1
+    MyOrganization:
+      type: object
+      additionalProperties: false
+      required: [organization, roles, permissions]
+      properties:
+        organization:
+          $ref: '#/components/schemas/Organization'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationPermission'
+    MyOrganizationList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyOrganization'
+    Activity:
+      type: string
+      enum: [crops, poultry, pigs]
+    Farm:
+      type: object
+      additionalProperties: false
+      required:
+        [id, organizationId, name, region, commune, location, timezone, activities, status, isFictitious]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        region:
+          type: string
+        commune:
+          type: string
+        location:
+          oneOf:
+            - $ref: '#/components/schemas/GeoPoint'
+            - type: 'null'
+        timezone:
+          type: string
+          description: Fuseau IANA de la ferme (`Indian/Antananarivo` à Madagascar).
+        activities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Activity'
+        status:
+          type: string
+          enum: [active, archived]
+        isFictitious:
+          type: boolean
+    FarmAccess:
+      type: object
+      additionalProperties: false
+      required: [roles, financeAccess, viaOrganization]
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [manager, worker, viewer]
+        financeAccess:
+          type: string
+          enum: [none, view, manage]
+          description: Droit financier distinct du droit d'exploitation.
+        viaOrganization:
+          type: boolean
+          description: Accès hérité de `farms.all` plutôt que d'une affectation.
+    MyFarm:
+      type: object
+      additionalProperties: false
+      required: [farm, access]
+      properties:
+        farm:
+          $ref: '#/components/schemas/Farm'
+        access:
+          $ref: '#/components/schemas/FarmAccess'
+    MyFarmList:
+      type: object
+      additionalProperties: false
+      required: [items, canConsolidate]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyFarm'
+        canConsolidate:
+          type: boolean
+    Land:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          organizationId,
+          farmId,
+          name,
+          surfaceHa,
+          uses,
+          location,
+          status,
+          plotCount,
+          plotsSurfaceHa,
+          remainingSurfaceHa,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        surfaceHa:
+          $ref: '#/components/schemas/Hectares'
+        uses:
+          type: array
+          items:
+            type: string
+            enum: [crops, livestock]
+        location:
+          oneOf:
+            - $ref: '#/components/schemas/GeoPoint'
+            - type: 'null'
+          description: Emplacement propre d'un terrain éloigné ; sinon celui de la ferme.
+        status:
+          type: string
+          enum: [active, archived]
+        plotCount:
+          type: integer
+          minimum: 0
+        plotsSurfaceHa:
+          type: string
+          pattern: '^\d+(\.\d{1,4})?$'
+          description: Somme exacte des parcelles actives.
+        remainingSurfaceHa:
+          type: string
+          pattern: '^-?\d+(\.\d{1,4})?$'
+    FarmMember:
+      type: object
+      additionalProperties: false
+      required: [assignmentId, userId, displayName, organizationRoles, farmRoles, financeAccess]
+      properties:
+        assignmentId:
+          $ref: '#/components/schemas/Uuid'
+        userId:
+          $ref: '#/components/schemas/Uuid'
+        displayName:
+          type: string
+        organizationRoles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        farmRoles:
+          type: array
+          items:
+            type: string
+            enum: [manager, worker, viewer]
+        financeAccess:
+          type: string
+          enum: [none, view, manage]
+    ConsolidatedOverview:
+      type: object
+      additionalProperties: false
+      required: [includedFarms, landSurfaceHa, plotSurfaceHa, openTaskCount, animals]
+      properties:
+        includedFarms:
+          type: array
+          description: Liste effective des fermes agrégées.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id:
+                $ref: '#/components/schemas/Uuid'
+              name:
+                type: string
+        landSurfaceHa:
+          type: string
+          pattern: '^\d+(\.\d{1,4})?$'
+        plotSurfaceHa:
+          type: string
+          pattern: '^\d+(\.\d{1,4})?$'
+        openTaskCount:
+          type: integer
+          minimum: 0
+        animals:
+          type: object
+          additionalProperties: false
+          required: [chicken, pig]
+          properties:
+            chicken:
+              type: integer
+              minimum: 0
+            pig:
+              type: integer
+              minimum: 0
+    Plot:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, farmId, landId, name, surfaceHa, status, activeCycleId]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        landId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        surfaceHa:
+          $ref: '#/components/schemas/Hectares'
+        status:
+          type: string
+          enum: [active, archived]
+        activeCycleId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+    AnimalBatch:
+      type: object
+      additionalProperties: false
+      required:
+        [id, organizationId, farmId, name, species, building, entryDate, initialCount, currentCount, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        species:
+          type: string
+          enum: [chicken, pig]
+        building:
+          type: string
+        entryDate:
+          $ref: '#/components/schemas/LocalDate'
+        initialCount:
+          type: integer
+          minimum: 0
+        currentCount:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum: [active, closed]
+    Task:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, farmId, activity, title, assigneeUserId, localDate, priority, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        activity:
+          oneOf:
+            - $ref: '#/components/schemas/Activity'
+            - type: 'null'
+        title:
+          type: string
+        assigneeUserId:
+          $ref: '#/components/schemas/Uuid'
+        localDate:
+          $ref: '#/components/schemas/LocalDate'
+        priority:
+          type: string
+          enum: [low, normal, high]
+        status:
+          type: string
+          enum: [todo, in_progress, submitted, done, cancelled]
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, farmId, recipientUserId, title, createdAt, read]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: "`null` pour une notification d'entreprise."
+        recipientUserId:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        read:
+          type: boolean
+    WeatherObservation:
+      type: object
+      additionalProperties: false
+      required: [observedAt, temperatureC, humidityPct, windKmh, precipitationMm]
+      description: Mesure observée, distincte des prévisions.
+      properties:
+        observedAt:
+          $ref: '#/components/schemas/Timestamp'
+        temperatureC:
+          $ref: '#/components/schemas/NullableNumber'
+        humidityPct:
+          $ref: '#/components/schemas/NullableNumber'
+        windKmh:
+          $ref: '#/components/schemas/NullableNumber'
+        precipitationMm:
+          $ref: '#/components/schemas/NullableNumber'
+    HourlyForecast:
+      type: object
+      additionalProperties: false
+      required: [validAt, temperatureC, humidityPct, windKmh, precipitationMm, precipitationProbabilityPct]
+      properties:
+        validAt:
+          $ref: '#/components/schemas/Timestamp'
+        temperatureC:
+          $ref: '#/components/schemas/NullableNumber'
+        humidityPct:
+          $ref: '#/components/schemas/NullableNumber'
+        windKmh:
+          $ref: '#/components/schemas/NullableNumber'
+        precipitationMm:
+          $ref: '#/components/schemas/NullableNumber'
+        precipitationProbabilityPct:
+          $ref: '#/components/schemas/NullableNumber'
+    DailyForecast:
+      type: object
+      additionalProperties: false
+      required:
+        [date, temperatureMinC, temperatureMaxC, precipitationMm, precipitationProbabilityPct, windMaxKmh]
+      properties:
+        date:
+          $ref: '#/components/schemas/LocalDate'
+        temperatureMinC:
+          $ref: '#/components/schemas/NullableNumber'
+        temperatureMaxC:
+          $ref: '#/components/schemas/NullableNumber'
+        precipitationMm:
+          $ref: '#/components/schemas/NullableNumber'
+        precipitationProbabilityPct:
+          $ref: '#/components/schemas/NullableNumber'
+        windMaxKmh:
+          $ref: '#/components/schemas/NullableNumber'
+    WeatherSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          provider,
+          isDemo,
+          latitude,
+          longitude,
+          timezone,
+          fetchedAt,
+          issuedAt,
+          expiresAt,
+          units,
+          observation,
+          hourly,
+          daily,
+        ]
+      properties:
+        provider:
+          type: object
+          additionalProperties: false
+          required: [id, name, attribution]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            attribution:
+              oneOf:
+                - type: string
+                - type: 'null'
+        isDemo:
+          type: boolean
+          description: Données fictives, jamais présentées comme réelles.
+        latitude:
+          type: string
+        longitude:
+          type: string
+        timezone:
+          type: string
+        fetchedAt:
+          $ref: '#/components/schemas/Timestamp'
+        issuedAt:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: Au-delà, la copie est périmée (évalué à l'affichage).
+        units:
+          type: object
+          additionalProperties: false
+          required: [temperature, precipitation, wind, humidity, probability]
+          properties:
+            temperature:
+              type: string
+            precipitation:
+              type: string
+            wind:
+              type: string
+            humidity:
+              type: string
+            probability:
+              type: string
+        observation:
+          oneOf:
+            - $ref: '#/components/schemas/WeatherObservation'
+            - type: 'null'
+        hourly:
+          type: array
+          items:
+            $ref: '#/components/schemas/HourlyForecast'
+        daily:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyForecast'
+    WeatherSuggestion:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          ruleId,
+          farmId,
+          activity,
+          label,
+          variable,
+          operator,
+          threshold,
+          unit,
+          forecastValue,
+          window,
+          relatedTaskIds,
+          explanation,
+          isDemo,
+          isExampleThreshold,
+          status,
+          basedOn,
+        ]
+      description: Suggestion à examiner par un responsable ; aucune tâche n'est modifiée automatiquement.
+      properties:
+        id:
+          type: string
+          description: Clé de déduplication ferme / règle / fenêtre.
+        ruleId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        activity:
+          $ref: '#/components/schemas/Activity'
+        label:
+          type: string
+        variable:
+          type: string
+        operator:
+          type: string
+          enum: [gte, gt, lte, lt]
+        threshold:
+          type: number
+        unit:
+          type: string
+        forecastValue:
+          type: number
+        window:
+          type: object
+          additionalProperties: false
+          required: [startDate, endDate]
+          properties:
+            startDate:
+              $ref: '#/components/schemas/LocalDate'
+            endDate:
+              $ref: '#/components/schemas/LocalDate'
+        relatedTaskIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Uuid'
+        explanation:
+          type: string
+        isDemo:
+          type: boolean
+        isExampleThreshold:
+          type: boolean
+        status:
+          type: string
+          enum: [pending_review]
+        basedOn:
+          type: object
+          additionalProperties: false
+          required: [providerId, fetchedAt, expiresAt]
+          properties:
+            providerId:
+              type: string
+            fetchedAt:
+              $ref: '#/components/schemas/Timestamp'
+            expiresAt:
+              $ref: '#/components/schemas/Timestamp'
+    WeatherReport:
+      type: object
+      additionalProperties: false
+      required:
+        [farmId, landId, location, evaluatedAt, availability, freshness, message, snapshot, suggestions]
+      properties:
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        landId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        location:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [latitude, longitude, isExample, source]
+              properties:
+                latitude:
+                  type: string
+                longitude:
+                  type: string
+                isExample:
+                  type: boolean
+                source:
+                  type: string
+                  enum: [farm, land]
+            - type: 'null'
+        evaluatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        availability:
+          type: string
+          enum:
+            [
+              available,
+              no_coordinates,
+              provider_not_configured,
+              provider_error,
+              quota_exceeded,
+              coverage_insufficient,
+            ]
+        freshness:
+          oneOf:
+            - type: string
+              enum: [fresh, stale]
+            - type: 'null'
+        message:
+          oneOf:
+            - type: string
+            - type: 'null'
+        snapshot:
+          oneOf:
+            - $ref: '#/components/schemas/WeatherSnapshot'
+            - type: 'null'
+        suggestions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WeatherSuggestion'
+    AcquisitionStatus:
+      type: string
+      enum: [prospection, study, acquisition, procedures, closed, suspended, abandoned]
+    NullableUuid:
+      oneOf:
+        - $ref: '#/components/schemas/Uuid'
+        - type: 'null'
+    NullableLocalDate:
+      oneOf:
+        - $ref: '#/components/schemas/LocalDate'
+        - type: 'null'
+    NullableHectares:
+      oneOf:
+        - $ref: '#/components/schemas/Hectares'
+        - type: 'null'
+    NullableString:
+      oneOf:
+        - type: string
+        - type: 'null'
+    AcquisitionProgress:
+      type: object
+      additionalProperties: false
+      description: Étapes applicables terminées ; ne mesure ni une garantie juridique ni une durée restante.
+      required:
+        [applicableSteps, doneSteps, blockedSteps, waitingSteps, overdueSteps, percentDone, nextDueDate]
+      properties:
+        applicableSteps:
+          type: integer
+          minimum: 0
+        doneSteps:
+          type: integer
+          minimum: 0
+        blockedSteps:
+          type: integer
+          minimum: 0
+        waitingSteps:
+          type: integer
+          minimum: 0
+        overdueSteps:
+          type: integer
+          minimum: 0
+        percentDone:
+          type: integer
+          minimum: 0
+          maximum: 100
+        nextDueDate:
+          $ref: '#/components/schemas/NullableLocalDate'
+    SellerPayment:
+      type: object
+      additionalProperties: false
+      required: [paidNetMinor, remainingMinor, overpaidMinor, status]
+      properties:
+        paidNetMinor:
+          type: integer
+        remainingMinor:
+          type: integer
+          minimum: 0
+        overpaidMinor:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum: [no_agreement, unpaid, partial, paid, overpaid]
+    LandAcquisitionSummary:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          name,
+          region,
+          commune,
+          destinationFarm,
+          accessScope,
+          landId,
+          status,
+          responsibleUserId,
+          operationalAvailability,
+          announcedSurfaceHa,
+          measuredSurfaceHa,
+          isFictitious,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        reference:
+          type: string
+        name:
+          type: string
+        region:
+          type: string
+        commune:
+          type: string
+        destinationFarm:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [id, name]
+              properties:
+                id:
+                  $ref: '#/components/schemas/Uuid'
+                name:
+                  $ref: '#/components/schemas/NullableString'
+            - type: 'null'
+        accessScope:
+          type: string
+          enum: [organization, farm]
+        landId:
+          $ref: '#/components/schemas/NullableUuid'
+        status:
+          $ref: '#/components/schemas/AcquisitionStatus'
+        responsibleUserId:
+          $ref: '#/components/schemas/Uuid'
+        operationalAvailability:
+          type: string
+          enum: [not_declared, available, unavailable]
+          description: Déclarée par un responsable ; indépendante du paiement et du titre.
+        announcedSurfaceHa:
+          $ref: '#/components/schemas/NullableHectares'
+        measuredSurfaceHa:
+          $ref: '#/components/schemas/NullableHectares'
+        isFictitious:
+          type: boolean
+    LandAcquisitionListItem:
+      allOf:
+        - $ref: '#/components/schemas/LandAcquisitionSummary'
+        - type: object
+          required: [progress, sellerPayment]
+          properties:
+            progress:
+              $ref: '#/components/schemas/AcquisitionProgress'
+            sellerPayment:
+              oneOf:
+                - $ref: '#/components/schemas/SellerPayment'
+                - type: 'null'
+      unevaluatedProperties: false
+    LandAcquisitionPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LandAcquisitionListItem'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    AcquisitionStep:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          acquisitionId,
+          type,
+          label,
+          order,
+          status,
+          responsibleUserId,
+          dueDate,
+          plannedDate,
+          actualDate,
+          blockedReason,
+          references,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        acquisitionId:
+          $ref: '#/components/schemas/Uuid'
+        type:
+          type: string
+          enum:
+            [
+              visit,
+              document_check,
+              seller_agreement,
+              seller_payment,
+              notary,
+              surveyor,
+              boundary_marking,
+              registration,
+              title,
+              other,
+            ]
+        label:
+          type: string
+        order:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [todo, in_progress, waiting_third_party, blocked, done, not_applicable]
+        responsibleUserId:
+          $ref: '#/components/schemas/Uuid'
+        dueDate:
+          $ref: '#/components/schemas/NullableLocalDate'
+        plannedDate:
+          $ref: '#/components/schemas/NullableLocalDate'
+        actualDate:
+          $ref: '#/components/schemas/NullableLocalDate'
+        blockedReason:
+          $ref: '#/components/schemas/NullableString'
+        references:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, value]
+            properties:
+              kind:
+                type: string
+              value:
+                type: string
+    LandAcquisitionDetail:
+      allOf:
+        - $ref: '#/components/schemas/LandAcquisitionSummary'
+        - type: object
+          required:
+            [
+              announcedSurfaceSource,
+              measuredSurfaceSource,
+              availabilityDeclaration,
+              closure,
+              templateVersion,
+              version,
+              progress,
+              steps,
+              followUps,
+              parties,
+              documents,
+              access,
+            ]
+          properties:
+            announcedSurfaceSource:
+              $ref: '#/components/schemas/NullableString'
+            measuredSurfaceSource:
+              $ref: '#/components/schemas/NullableString'
+            availabilityDeclaration:
+              type: object
+              additionalProperties: false
+              required: [status, declaredBy, declaredAt]
+              properties:
+                status:
+                  type: string
+                  enum: [not_declared, available, unavailable]
+                declaredBy:
+                  $ref: '#/components/schemas/NullableUuid'
+                declaredAt:
+                  oneOf:
+                    - $ref: '#/components/schemas/Timestamp'
+                    - type: 'null'
+            closure:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [closedAt, closedBy, reason, references]
+                  properties:
+                    closedAt:
+                      $ref: '#/components/schemas/Timestamp'
+                    closedBy:
+                      $ref: '#/components/schemas/Uuid'
+                    reason:
+                      type: string
+                    references:
+                      type: array
+                      items:
+                        type: string
+                - type: 'null'
+              description: Clôture explicite avec motif ; jamais déclenchée par le paiement intégral.
+            templateVersion:
+              type: integer
+              minimum: 1
+            version:
+              type: integer
+              minimum: 1
+            progress:
+              $ref: '#/components/schemas/AcquisitionProgress'
+            steps:
+              type: array
+              items:
+                $ref: '#/components/schemas/AcquisitionStep'
+            followUps:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  [id, acquisitionId, stepId, date, action, contactPartyId, nextFollowUpDate, authorUserId]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+                  acquisitionId:
+                    $ref: '#/components/schemas/Uuid'
+                  stepId:
+                    $ref: '#/components/schemas/NullableUuid'
+                  date:
+                    $ref: '#/components/schemas/LocalDate'
+                  action:
+                    type: string
+                  contactPartyId:
+                    $ref: '#/components/schemas/NullableUuid'
+                  nextFollowUpDate:
+                    $ref: '#/components/schemas/NullableLocalDate'
+                  authorUserId:
+                    $ref: '#/components/schemas/Uuid'
+            parties:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, role, displayName, contact, contactRestricted]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+                  role:
+                    type: string
+                    enum: [seller, notary, surveyor, other]
+                  displayName:
+                    type: string
+                  contact:
+                    $ref: '#/components/schemas/NullableString'
+                  contactRestricted:
+                    type: boolean
+            documents:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, stepId, role, accessLevel, title, restricted]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+                  stepId:
+                    $ref: '#/components/schemas/NullableUuid'
+                  role:
+                    type: string
+                    enum: [contract, receipt, plan, identity, note, other]
+                  accessLevel:
+                    type: string
+                    enum: [standard, sensitive]
+                  title:
+                    $ref: '#/components/schemas/NullableString'
+                  restricted:
+                    type: boolean
+            access:
+              type: object
+              additionalProperties: false
+              required: [financeRead, documentsRead, manage]
+              properties:
+                financeRead:
+                  type: boolean
+                documentsRead:
+                  type: boolean
+                manage:
+                  type: boolean
+      unevaluatedProperties: false
+    AcquisitionFinancialSummary:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          agreedPriceMinor,
+          agreementVersion,
+          priceHistory,
+          seller,
+          fees,
+          budgetMinor,
+          totalCommittedMinor,
+          totalPaidNetMinor,
+          refundsReceivedMinor,
+          memberAdvances,
+          sourceDocumentIds,
+          warnings,
+        ]
+      properties:
+        agreedPriceMinor:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        agreementVersion:
+          oneOf:
+            - type: integer
+            - type: 'null'
+        priceHistory:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, agreedPriceMinor, supersededAt]
+            properties:
+              version:
+                type: integer
+              agreedPriceMinor:
+                type: integer
+              supersededAt:
+                oneOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  - type: 'null'
+        seller:
+          $ref: '#/components/schemas/SellerPayment'
+        fees:
+          type: object
+          additionalProperties: false
+          required: [validatedMinor, paidNetMinor, remainingMinor, draftMinor, byCategory]
+          properties:
+            validatedMinor:
+              type: integer
+            paidNetMinor:
+              type: integer
+            remainingMinor:
+              type: integer
+            draftMinor:
+              type: integer
+              description: Estimations non validées, hors engagement.
+            byCategory:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [category, budgetMinor, validatedMinor, paidMinor]
+                properties:
+                  category:
+                    type: string
+                  budgetMinor:
+                    oneOf:
+                      - type: integer
+                      - type: 'null'
+                  validatedMinor:
+                    type: integer
+                  paidMinor:
+                    type: integer
+        budgetMinor:
+          type: integer
+          description: Budget indicatif, distinct des engagements validés.
+        totalCommittedMinor:
+          type: integer
+        totalPaidNetMinor:
+          type: integer
+        refundsReceivedMinor:
+          type: integer
+        memberAdvances:
+          type: object
+          additionalProperties: false
+          required: [advancedMinor, reimbursedMinor, outstandingMinor]
+          properties:
+            advancedMinor:
+              type: integer
+            reimbursedMinor:
+              type: integer
+            outstandingMinor:
+              type: integer
+        sourceDocumentIds:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+    NextCursor:
+      oneOf:
+        - type: string
+        - type: 'null'
+      description: Curseur de la page suivante, `null` en fin de liste.
+    LandPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Land'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    FarmMemberPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmMember'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    PlotPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plot'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    AnimalBatchPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnimalBatch'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    TaskPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    NotificationPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'

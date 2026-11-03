@@ -1,0 +1,35 @@
+{
+  "name": "fianakams-workspace",
+  "private": true,
+  "type": "module",
+  "description": "Espace de travail npm : backend, contrat API et infrastructure CDK de Fianakams.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13.0 <23"
+  },
+  "workspaces": [
+    "backend",
+    "contracts",
+    "infra"
+  ],
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
+    "contract:lint": "npm run lint --workspace contracts",
+    "fixtures:check": "node scripts/check-fixtures.mjs",
+    "synth": "npm run synth --workspace infra",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run fixtures:check && npm run contract:lint && npm test && npm run synth"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.5",
+    "eslint": "10.14.0",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vitest": "5.1.0"
+  }
+}

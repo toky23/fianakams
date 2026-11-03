@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend, contrat et infrastructure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Contrôles (format, lint, types, fixtures, contrat, tests)
+        run: |
+          npm run format:check
+          npm run lint
+          npm run typecheck
+          npm run fixtures:check
+          npm run contract:lint
+          npm test
+      - name: Synthèse CDK sans compte AWS
+        run: npx cdk synth --context stage=dev --quiet
+        working-directory: infra
+
+  flutter:
+    name: Application Flutter
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/fianakams
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.9
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build web --release --dart-define=FIANAKAMS_MODE=local

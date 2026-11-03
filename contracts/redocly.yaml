@@ -1,0 +1,6 @@
+extends:
+  - recommended-strict
+rules:
+  info-license-strict: off
+  # Le seul serveur déclaré est le serveur local de développement.
+  no-server-example.com: off

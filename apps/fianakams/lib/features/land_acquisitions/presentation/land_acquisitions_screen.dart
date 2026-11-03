@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/page_scaffold.dart';
+import '../../../app/routes.dart';
+import '../../../app/theme.dart';
+import '../../../core/domain/decimal.dart';
+import '../../../core/ui/fk_card.dart';
+import '../../../core/ui/state_views.dart';
+import '../../../core/ui/status_badge.dart';
+import '../../farms/presentation/farm_providers.dart';
+import '../../organization/presentation/organization_providers.dart';
+import '../data/land_acquisitions_repository.dart';
+import '../domain/land_acquisition.dart';
+import 'acquisition_views.dart';
+
+const _noDestination = 'none';
+
+/// Dossiers d'acquisition foncière visibles, filtrables par destination et état.
+class LandAcquisitionsScreen extends ConsumerStatefulWidget {
+  const LandAcquisitionsScreen({super.key});
+
+  @override
+  ConsumerState<LandAcquisitionsScreen> createState() => _LandAcquisitionsScreenState();
+}
+
+class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen> {
+  AcquisitionFilter _filter = const AcquisitionFilter();
+
+  @override
+  Widget build(BuildContext context) {
+    final farms = ref.watch(myFarmsProvider).value?.farms ?? const [];
+    final provider = landAcquisitionsProvider(_filter);
+    return PageScaffold(
+      title: 'Acquisitions foncières',
+      subtitle: 'Dossiers de suivi par terrain : démarches, vendeur, disponibilité',
+      body: PageListView(
+        children: [
+          const AcquisitionNotice(),
+          const SizedBox(height: FkSpacing.md),
+          FkCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Ferme de destination', style: Theme.of(context).textTheme.labelLarge),
+                const SizedBox(height: FkSpacing.sm),
+                Wrap(
+                  spacing: FkSpacing.sm,
+                  runSpacing: FkSpacing.sm,
+                  children: [
+                    for (final (value, label) in [
+                      (null, 'Toutes'),
+                      for (final f in farms) (f.farm.id, f.farm.name),
+                      (_noDestination, 'Ferme non définie'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _filter.destination == value,
+                        onSelected: (_) =>
+                            setState(() => _filter = AcquisitionFilter(destination: value, status: _filter.status)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: FkSpacing.md),
+                DropdownMenu<AcquisitionStatus?>(
+                  key: const Key('acquisition-status-filter'),
+                  label: const Text('État'),
+                  initialSelection: _filter.status,
+                  onSelected: (value) =>
+                      setState(() => _filter = AcquisitionFilter(destination: _filter.destination, status: value)),
+                  dropdownMenuEntries: [
+                    const DropdownMenuEntry(value: null, label: 'Tous'),
+                    for (final s in AcquisitionStatus.values) DropdownMenuEntry(value: s, label: s.label),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: FkSpacing.md),
+          AsyncValueView(
+            value: ref.watch(provider),
+            onRetry: () => retryFromOrganization(ref, provider),
+            isEmpty: (list) => list.isEmpty,
+            empty: const EmptyView(
+              title: 'Aucun dossier foncier',
+              message:
+                  'Aucun dossier ne correspond aux filtres, ou votre compte n’a pas de droit sur les dossiers fonciers.',
+              icon: Icons.landscape_outlined,
+            ),
+            data: (items) => Column(
+              children: [
+                for (final item in items) ...[_AcquisitionCard(item: item), const SizedBox(height: FkSpacing.md)],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AcquisitionCard extends StatelessWidget {
+  const _AcquisitionCard({required this.item});
+  final LandAcquisitionSummary item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final surface = item.measuredSurfaceHa ?? item.announcedSurfaceHa;
+    return FkCard(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: () => context.go(AppRoutes.landAcquisition(item.id)),
+        child: Padding(
+          padding: const EdgeInsets.all(FkSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FkIconBadge(icon: Icons.landscape_outlined, color: FkColors.earth),
+                  const SizedBox(width: FkSpacing.sm + 4),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name, style: theme.textTheme.titleMedium),
+                        Text(
+                          [
+                            item.reference,
+                            '${item.region} · ${item.commune}',
+                            if (surface != null)
+                              '${ExactDecimal.display(surface)} ha ${item.measuredSurfaceHa != null ? 'mesurés' : 'annoncés'}',
+                          ].join(' · '),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+              const SizedBox(height: FkSpacing.sm),
+              Wrap(
+                spacing: FkSpacing.sm,
+                runSpacing: FkSpacing.xs,
+                children: [
+                  FkStatusBadge(label: item.status.label, tone: acquisitionStatusTone(item.status)),
+                  FkStatusBadge(
+                    label: item.destinationFarmName ?? (item.destinationFarmId == null ? 'Ferme non définie' : 'Ferme'),
+                    tone: item.destinationFarmId == null ? FkTone.warning : FkTone.neutral,
+                    icon: Icons.location_on_outlined,
+                  ),
+                ],
+              ),
+              const SizedBox(height: FkSpacing.md),
+              AcquisitionAxes(summary: item, seller: item.sellerPayment),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

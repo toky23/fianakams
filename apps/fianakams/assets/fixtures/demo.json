@@ -1,0 +1,1758 @@
+{
+  "fixtureVersion": 2,
+  "notice": "Données entièrement fictives pour le développement local. Aucune personne, exploitation, coordonnée vérifiée, devise ou prévision réelle.",
+  "defaultUserId": "00000000-0000-4000-8000-000000000101",
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "displayName": "Administratrice démo",
+      "email": "admin.demo@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "displayName": "Membre familial démo",
+      "email": "membre.demo@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "displayName": "Employé Hautes Terres démo",
+      "email": "employe.ht.demo@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000104",
+      "displayName": "Responsable deux fermes démo",
+      "email": "responsable.demo@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000105",
+      "displayName": "Employée Côte Est démo",
+      "email": "employee.ce.demo@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000201",
+      "displayName": "Administrateur autre entreprise",
+      "email": "admin.autre@example.invalid"
+    }
+  ],
+  "organizations": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Entreprise familiale démo (fictive)",
+      "currencyCode": "XTS",
+      "currencyDecimals": 2,
+      "timezone": "Indian/Antananarivo",
+      "isFictitious": true,
+      "createdAt": "2026-10-01T08:00:00.000Z",
+      "updatedAt": "2026-10-01T08:00:00.000Z",
+      "createdBy": "00000000-0000-4000-8000-000000000101",
+      "version": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Autre entreprise démo (fictive, isolée)",
+      "currencyCode": "XTS",
+      "currencyDecimals": 2,
+      "timezone": "Indian/Antananarivo",
+      "isFictitious": true,
+      "createdAt": "2026-10-01T08:00:00.000Z",
+      "updatedAt": "2026-10-01T08:00:00.000Z",
+      "createdBy": "00000000-0000-4000-8000-000000000201",
+      "version": 1
+    }
+  ],
+  "memberships": [
+    {
+      "id": "00000000-0000-4000-8000-000000000301",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000101",
+      "roles": ["admin", "family_member"],
+      "permissions": [
+        "farms.all",
+        "farms.consolidated",
+        "finance.organization",
+        "acquisition.read",
+        "acquisition.manage",
+        "acquisition.central",
+        "acquisition.finance.read",
+        "acquisition.documents.read"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000302",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000102",
+      "roles": ["family_member"],
+      "permissions": ["acquisition.read", "acquisition.central", "acquisition.finance.read"],
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000303",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000103",
+      "roles": ["employee"],
+      "permissions": [],
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000305",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000104",
+      "roles": ["operations_manager"],
+      "permissions": ["farms.consolidated", "acquisition.read", "acquisition.finance.read"],
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000306",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000105",
+      "roles": ["employee"],
+      "permissions": [],
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000304",
+      "organizationId": "00000000-0000-4000-8000-000000000002",
+      "userId": "00000000-0000-4000-8000-000000000201",
+      "roles": ["admin"],
+      "permissions": [
+        "farms.all",
+        "farms.consolidated",
+        "finance.organization",
+        "acquisition.read",
+        "acquisition.manage",
+        "acquisition.central",
+        "acquisition.finance.read",
+        "acquisition.documents.read"
+      ],
+      "status": "active"
+    }
+  ],
+  "farms": [
+    {
+      "id": "00000000-0000-4000-8000-000000001001",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "name": "Ferme Hautes Terres (démo)",
+      "region": "Analamanga (exemple)",
+      "commune": "Commune d’exemple A",
+      "location": {
+        "latitude": "-18.7700",
+        "longitude": "47.5300",
+        "isExample": true
+      },
+      "timezone": "Indian/Antananarivo",
+      "activities": ["crops", "poultry"],
+      "status": "active",
+      "isFictitious": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001002",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "name": "Ferme Côte Est (démo)",
+      "region": "Atsinanana (exemple)",
+      "commune": "Commune d’exemple B",
+      "location": {
+        "latitude": "-18.1500",
+        "longitude": "49.4000",
+        "isExample": true
+      },
+      "timezone": "Indian/Antananarivo",
+      "activities": ["crops", "pigs"],
+      "status": "active",
+      "isFictitious": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001003",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "name": "Ferme Sud-Ouest (démo)",
+      "region": "Atsimo-Andrefana (exemple)",
+      "commune": "Commune d’exemple C",
+      "location": null,
+      "timezone": "Indian/Antananarivo",
+      "activities": ["poultry"],
+      "status": "active",
+      "isFictitious": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001009",
+      "organizationId": "00000000-0000-4000-8000-000000000002",
+      "name": "Ferme de l’autre entreprise (démo)",
+      "region": "Vakinankaratra (exemple)",
+      "commune": "Commune d’exemple D",
+      "location": {
+        "latitude": "-19.8700",
+        "longitude": "47.0300",
+        "isExample": true
+      },
+      "timezone": "Indian/Antananarivo",
+      "activities": ["crops"],
+      "status": "active",
+      "isFictitious": true
+    }
+  ],
+  "farmAssignments": [
+    {
+      "id": "00000000-0000-4000-8000-000000001201",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "membershipId": "00000000-0000-4000-8000-000000000302",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "roles": ["viewer"],
+      "financeAccess": "view",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001202",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "membershipId": "00000000-0000-4000-8000-000000000303",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "roles": ["worker"],
+      "financeAccess": "none",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001203",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "membershipId": "00000000-0000-4000-8000-000000000303",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "roles": ["worker"],
+      "financeAccess": "none",
+      "status": "revoked"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001204",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "membershipId": "00000000-0000-4000-8000-000000000305",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "roles": ["manager"],
+      "financeAccess": "view",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001205",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "membershipId": "00000000-0000-4000-8000-000000000305",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "roles": ["manager"],
+      "financeAccess": "manage",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001206",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "membershipId": "00000000-0000-4000-8000-000000000306",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "roles": ["worker"],
+      "financeAccess": "none",
+      "status": "active"
+    }
+  ],
+  "lands": [
+    {
+      "id": "00000000-0000-4000-8000-000000001101",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "name": "Grand terrain (exemple)",
+      "surfaceHa": "12.5",
+      "uses": ["crops"],
+      "location": null,
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001102",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "name": "Enclos des pondeuses",
+      "surfaceHa": "0.8",
+      "uses": ["livestock"],
+      "location": null,
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001103",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "name": "Rizière éloignée (exemple)",
+      "surfaceHa": "8.75",
+      "uses": ["crops"],
+      "location": {
+        "latitude": "-18.0600",
+        "longitude": "49.3600",
+        "isExample": true
+      },
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001104",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "name": "Terrain de la porcherie",
+      "surfaceHa": "1.5",
+      "uses": ["livestock"],
+      "location": null,
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001105",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001003",
+      "name": "Terrain mixte (exemple)",
+      "surfaceHa": "3",
+      "uses": ["livestock", "crops"],
+      "location": null,
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001109",
+      "organizationId": "00000000-0000-4000-8000-000000000002",
+      "farmId": "00000000-0000-4000-8000-000000001009",
+      "name": "Terrain de l’autre entreprise",
+      "surfaceHa": "4",
+      "uses": ["crops"],
+      "location": null,
+      "status": "active"
+    }
+  ],
+  "cashAccounts": [
+    {
+      "id": "00000000-0000-4000-8000-000000000401",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "scope": "organization",
+      "farmId": null,
+      "name": "Caisse familiale partagée (démo)",
+      "type": "cash",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000402",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "scope": "organization",
+      "farmId": null,
+      "name": "Compte bancaire de l’entreprise (démo)",
+      "type": "bank",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000403",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "scope": "farm",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "name": "Caisse Hautes Terres (démo)",
+      "type": "cash",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000404",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "scope": "farm",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "name": "Mobile money Côte Est (démo)",
+      "type": "mobile_money",
+      "status": "active"
+    }
+  ],
+  "plots": [
+    {
+      "id": "00000000-0000-4000-8000-000000000501",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "landId": "00000000-0000-4000-8000-000000001101",
+      "name": "Parcelle Nord",
+      "surfaceHa": "4.25",
+      "status": "active",
+      "activeCycleId": "00000000-0000-4000-8000-000000000601"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000502",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "landId": "00000000-0000-4000-8000-000000001101",
+      "name": "Parcelle Sud",
+      "surfaceHa": "6",
+      "status": "active",
+      "activeCycleId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000503",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "landId": "00000000-0000-4000-8000-000000001103",
+      "name": "Rizière Est",
+      "surfaceHa": "5.5",
+      "status": "active",
+      "activeCycleId": "00000000-0000-4000-8000-000000000602"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000504",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "landId": "00000000-0000-4000-8000-000000001103",
+      "name": "Rizière Ouest",
+      "surfaceHa": "3.25",
+      "status": "active",
+      "activeCycleId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000505",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001003",
+      "landId": "00000000-0000-4000-8000-000000001105",
+      "name": "Potager",
+      "surfaceHa": "0.6",
+      "status": "active",
+      "activeCycleId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000509",
+      "organizationId": "00000000-0000-4000-8000-000000000002",
+      "farmId": "00000000-0000-4000-8000-000000001009",
+      "landId": "00000000-0000-4000-8000-000000001109",
+      "name": "Parcelle de l’autre entreprise",
+      "surfaceHa": "2",
+      "status": "active",
+      "activeCycleId": null
+    }
+  ],
+  "cropCycles": [
+    {
+      "id": "00000000-0000-4000-8000-000000000601",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "plotId": "00000000-0000-4000-8000-000000000501",
+      "species": "Riz",
+      "variety": "Variété démo",
+      "plannedStartDate": "2026-09-15",
+      "actualStartDate": "2026-09-20",
+      "plannedEndDate": "2027-01-31",
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000602",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "plotId": "00000000-0000-4000-8000-000000000503",
+      "species": "Riz",
+      "variety": "Variété démo irriguée",
+      "plannedStartDate": "2026-10-10",
+      "actualStartDate": "2026-10-12",
+      "plannedEndDate": "2027-02-28",
+      "status": "active"
+    }
+  ],
+  "animalBatches": [
+    {
+      "id": "00000000-0000-4000-8000-000000000701",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "name": "Pondeuses bâtiment 1",
+      "species": "chicken",
+      "building": "Poulailler 1",
+      "entryDate": "2026-08-01",
+      "initialCount": 120,
+      "currentCount": 117,
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000702",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "name": "Porcs d’engraissement",
+      "species": "pig",
+      "building": "Porcherie",
+      "entryDate": "2026-07-10",
+      "initialCount": 8,
+      "currentCount": 8,
+      "status": "active"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000703",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001003",
+      "name": "Pondeuses Sud-Ouest",
+      "species": "chicken",
+      "building": "Poulailler Sud",
+      "entryDate": "2026-09-05",
+      "initialCount": 60,
+      "currentCount": 58,
+      "status": "active"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "00000000-0000-4000-8000-000000000801",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "activity": "poultry",
+      "title": "Ramasser les œufs",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000103",
+      "localDate": "2026-11-02",
+      "priority": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000802",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "activity": "crops",
+      "title": "Désherber la parcelle Nord",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000103",
+      "localDate": "2026-10-30",
+      "priority": "high",
+      "status": "in_progress"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000805",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "activity": "crops",
+      "title": "Épandre l’engrais sur la parcelle Sud",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000104",
+      "localDate": "2026-11-04",
+      "priority": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000803",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "activity": "pigs",
+      "title": "Peser les porcs",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000105",
+      "localDate": "2026-11-05",
+      "priority": "normal",
+      "status": "submitted"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000806",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "activity": "crops",
+      "title": "Contrôler l’irrigation de la rizière Est",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000105",
+      "localDate": "2026-11-03",
+      "priority": "high",
+      "status": "todo"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000807",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001003",
+      "activity": "poultry",
+      "title": "Nettoyer les abreuvoirs",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000101",
+      "localDate": "2026-11-03",
+      "priority": "low",
+      "status": "todo"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000804",
+      "organizationId": "00000000-0000-4000-8000-000000000002",
+      "farmId": "00000000-0000-4000-8000-000000001009",
+      "activity": "crops",
+      "title": "Tâche de l’autre entreprise",
+      "assigneeUserId": "00000000-0000-4000-8000-000000000201",
+      "localDate": "2026-11-02",
+      "priority": "low",
+      "status": "todo"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "00000000-0000-4000-8000-000000000901",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "recipientUserId": "00000000-0000-4000-8000-000000000101",
+      "title": "Tâche soumise à validation : Peser les porcs",
+      "createdAt": "2026-11-02T07:30:00.000Z",
+      "read": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000902",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "recipientUserId": "00000000-0000-4000-8000-000000000101",
+      "title": "Rappel de soin saisi : vaccination des pondeuses",
+      "createdAt": "2026-11-01T16:00:00.000Z",
+      "read": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000903",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "recipientUserId": "00000000-0000-4000-8000-000000000103",
+      "title": "Ancienne affectation Côte Est révoquée",
+      "createdAt": "2026-10-20T09:00:00.000Z",
+      "read": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000904",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "recipientUserId": "00000000-0000-4000-8000-000000000103",
+      "title": "Nouvelle tâche : Ramasser les œufs",
+      "createdAt": "2026-11-02T05:00:00.000Z",
+      "read": false
+    }
+  ],
+  "weatherDemo": [
+    {
+      "id": "00000000-0000-4000-8000-000000001301",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "landId": null,
+      "fetchedMinutesAgo": 20,
+      "ttlMinutes": 180,
+      "observation": {
+        "minutesAgo": 30,
+        "temperatureC": 24.5,
+        "humidityPct": 68,
+        "windKmh": 9,
+        "precipitationMm": 0
+      },
+      "hourly": [
+        {
+          "inHours": 1,
+          "temperatureC": 25.5,
+          "humidityPct": 65,
+          "windKmh": 10,
+          "precipitationMm": 0,
+          "precipitationProbabilityPct": 5
+        },
+        {
+          "inHours": 2,
+          "temperatureC": 26.5,
+          "humidityPct": 62,
+          "windKmh": 12,
+          "precipitationMm": 0,
+          "precipitationProbabilityPct": 5
+        },
+        {
+          "inHours": 3,
+          "temperatureC": 27,
+          "humidityPct": 60,
+          "windKmh": 14,
+          "precipitationMm": 0,
+          "precipitationProbabilityPct": 10
+        },
+        {
+          "inHours": 4,
+          "temperatureC": 26,
+          "humidityPct": 66,
+          "windKmh": 15,
+          "precipitationMm": 0.4,
+          "precipitationProbabilityPct": 30
+        },
+        {
+          "inHours": 5,
+          "temperatureC": 24,
+          "humidityPct": 75,
+          "windKmh": 18,
+          "precipitationMm": 2.1,
+          "precipitationProbabilityPct": 60
+        },
+        {
+          "inHours": 6,
+          "temperatureC": 22.5,
+          "humidityPct": 82,
+          "windKmh": 16,
+          "precipitationMm": 3.5,
+          "precipitationProbabilityPct": 70
+        }
+      ],
+      "daily": [
+        {
+          "inDays": 0,
+          "temperatureMinC": 16,
+          "temperatureMaxC": 27,
+          "precipitationMm": 6,
+          "precipitationProbabilityPct": 70,
+          "windMaxKmh": 18
+        },
+        {
+          "inDays": 1,
+          "temperatureMinC": 17,
+          "temperatureMaxC": 25,
+          "precipitationMm": 28,
+          "precipitationProbabilityPct": 85,
+          "windMaxKmh": 30
+        },
+        {
+          "inDays": 2,
+          "temperatureMinC": 18,
+          "temperatureMaxC": 33,
+          "precipitationMm": 0,
+          "precipitationProbabilityPct": 10,
+          "windMaxKmh": 12
+        },
+        {
+          "inDays": 3,
+          "temperatureMinC": 17,
+          "temperatureMaxC": 29,
+          "precipitationMm": null,
+          "precipitationProbabilityPct": null,
+          "windMaxKmh": 14
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001302",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "landId": null,
+      "fetchedMinutesAgo": 1800,
+      "ttlMinutes": 180,
+      "observation": {
+        "minutesAgo": 1810,
+        "temperatureC": 27,
+        "humidityPct": 84,
+        "windKmh": 20,
+        "precipitationMm": 1.2
+      },
+      "hourly": [],
+      "daily": [
+        {
+          "inDays": -1,
+          "temperatureMinC": 21,
+          "temperatureMaxC": 29,
+          "precipitationMm": 35,
+          "precipitationProbabilityPct": 90,
+          "windMaxKmh": 35
+        },
+        {
+          "inDays": 0,
+          "temperatureMinC": 21,
+          "temperatureMaxC": 28,
+          "precipitationMm": 22,
+          "precipitationProbabilityPct": 80,
+          "windMaxKmh": 28
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001303",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "landId": "00000000-0000-4000-8000-000000001103",
+      "fetchedMinutesAgo": 45,
+      "ttlMinutes": 180,
+      "observation": null,
+      "hourly": [
+        {
+          "inHours": 1,
+          "temperatureC": 28,
+          "humidityPct": 80,
+          "windKmh": 14,
+          "precipitationMm": 0.2,
+          "precipitationProbabilityPct": 40
+        },
+        {
+          "inHours": 2,
+          "temperatureC": 28.5,
+          "humidityPct": 78,
+          "windKmh": 15,
+          "precipitationMm": 0,
+          "precipitationProbabilityPct": 35
+        },
+        {
+          "inHours": 3,
+          "temperatureC": 28,
+          "humidityPct": null,
+          "windKmh": 16,
+          "precipitationMm": 1,
+          "precipitationProbabilityPct": 50
+        }
+      ],
+      "daily": [
+        {
+          "inDays": 0,
+          "temperatureMinC": 22,
+          "temperatureMaxC": 29,
+          "precipitationMm": 8,
+          "precipitationProbabilityPct": 65,
+          "windMaxKmh": 22
+        },
+        {
+          "inDays": 1,
+          "temperatureMinC": 22,
+          "temperatureMaxC": 30,
+          "precipitationMm": 12,
+          "precipitationProbabilityPct": 60,
+          "windMaxKmh": 25
+        }
+      ]
+    }
+  ],
+  "weatherRules": [
+    {
+      "id": "00000000-0000-4000-8000-000000001401",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "activity": "crops",
+      "label": "Forte pluie prévue : vérifier drainage, abris et interventions aux champs",
+      "variable": "daily.precipitationMm",
+      "operator": "gte",
+      "threshold": 20,
+      "unit": "mm",
+      "horizonHours": 72,
+      "minIntervalHours": 24,
+      "status": "active",
+      "validatedBy": "00000000-0000-4000-8000-000000000101",
+      "validatedAt": "2026-10-15T08:00:00.000Z",
+      "isExampleThreshold": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001402",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "activity": "poultry",
+      "label": "Chaleur extérieure prévue : vérifier ombrage, eau et ventilation des pondeuses",
+      "variable": "daily.temperatureMaxC",
+      "operator": "gte",
+      "threshold": 32,
+      "unit": "°C",
+      "horizonHours": 72,
+      "minIntervalHours": 24,
+      "status": "active",
+      "validatedBy": "00000000-0000-4000-8000-000000000101",
+      "validatedAt": "2026-10-15T08:00:00.000Z",
+      "isExampleThreshold": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001403",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001001",
+      "activity": "crops",
+      "label": "Pluie probable : vérifier l’arrosage prévu",
+      "variable": "daily.precipitationProbabilityPct",
+      "operator": "gte",
+      "threshold": 60,
+      "unit": "%",
+      "horizonHours": 48,
+      "minIntervalHours": 24,
+      "status": "draft",
+      "validatedBy": null,
+      "validatedAt": null,
+      "isExampleThreshold": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001404",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "farmId": "00000000-0000-4000-8000-000000001002",
+      "activity": "crops",
+      "label": "Forte pluie prévue : vérifier drainage de la rizière",
+      "variable": "daily.precipitationMm",
+      "operator": "gte",
+      "threshold": 20,
+      "unit": "mm",
+      "horizonHours": 72,
+      "minIntervalHours": 24,
+      "status": "active",
+      "validatedBy": "00000000-0000-4000-8000-000000000104",
+      "validatedAt": "2026-10-16T08:00:00.000Z",
+      "isExampleThreshold": true
+    }
+  ],
+  "acquisitionStepTemplates": [
+    {
+      "id": "00000000-0000-4000-8000-000000002501",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "name": "Modèle familial initial (non légal)",
+      "steps": [
+        {
+          "type": "visit",
+          "label": "Visite du terrain"
+        },
+        {
+          "type": "document_check",
+          "label": "Vérification des documents"
+        },
+        {
+          "type": "seller_agreement",
+          "label": "Accord avec le vendeur"
+        },
+        {
+          "type": "seller_payment",
+          "label": "Paiements au vendeur"
+        },
+        {
+          "type": "notary",
+          "label": "Intervention du notaire"
+        },
+        {
+          "type": "surveyor",
+          "label": "Intervention du géomètre"
+        },
+        {
+          "type": "boundary_marking",
+          "label": "Bornage"
+        },
+        {
+          "type": "registration",
+          "label": "Enregistrement"
+        },
+        {
+          "type": "title",
+          "label": "Démarches de titre"
+        }
+      ]
+    }
+  ],
+  "landAcquisitions": [
+    {
+      "id": "00000000-0000-4000-8000-000000001501",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "reference": "ACQ-2026-001",
+      "name": "Terrain voisin Hautes Terres (démo)",
+      "region": "Analamanga (exemple)",
+      "commune": "Commune d’exemple A",
+      "announcedSurfaceHa": "5",
+      "announcedSurfaceSource": "Annonce du vendeur",
+      "measuredSurfaceHa": null,
+      "measuredSurfaceSource": null,
+      "destinationFarmId": "00000000-0000-4000-8000-000000001001",
+      "accessScope": "farm",
+      "landId": null,
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "status": "acquisition",
+      "operationalAvailability": {
+        "status": "not_declared",
+        "declaredBy": null,
+        "declaredAt": null
+      },
+      "templateId": "00000000-0000-4000-8000-000000002501",
+      "templateVersion": 1,
+      "closure": null,
+      "createdAt": "2026-03-10T08:00:00.000Z",
+      "updatedAt": "2026-03-10T08:00:00.000Z",
+      "version": 1,
+      "isFictitious": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001502",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "reference": "ACQ-2025-004",
+      "name": "Rizière éloignée Côte Est (démo)",
+      "region": "Atsinanana (exemple)",
+      "commune": "Commune d’exemple B",
+      "announcedSurfaceHa": "9",
+      "announcedSurfaceSource": "Annonce du vendeur",
+      "measuredSurfaceHa": "8.75",
+      "measuredSurfaceSource": "Relevé du géomètre (exemple)",
+      "destinationFarmId": "00000000-0000-4000-8000-000000001002",
+      "accessScope": "farm",
+      "landId": "00000000-0000-4000-8000-000000001103",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "status": "procedures",
+      "operationalAvailability": {
+        "status": "available",
+        "declaredBy": "00000000-0000-4000-8000-000000000104",
+        "declaredAt": "2026-07-01T08:00:00.000Z"
+      },
+      "templateId": "00000000-0000-4000-8000-000000002501",
+      "templateVersion": 1,
+      "closure": null,
+      "createdAt": "2025-06-02T08:00:00.000Z",
+      "updatedAt": "2025-06-02T08:00:00.000Z",
+      "version": 1,
+      "isFictitious": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001503",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "reference": "ACQ-2026-007",
+      "name": "Parcelle en prospection, destination à définir (démo)",
+      "region": "Vakinankaratra (exemple)",
+      "commune": "Commune d’exemple E",
+      "announcedSurfaceHa": "2.5",
+      "announcedSurfaceSource": "Indication orale du vendeur",
+      "measuredSurfaceHa": null,
+      "measuredSurfaceSource": null,
+      "destinationFarmId": null,
+      "accessScope": "organization",
+      "landId": null,
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "status": "study",
+      "operationalAvailability": {
+        "status": "not_declared",
+        "declaredBy": null,
+        "declaredAt": null
+      },
+      "templateId": "00000000-0000-4000-8000-000000002501",
+      "templateVersion": 1,
+      "closure": null,
+      "createdAt": "2026-08-20T08:00:00.000Z",
+      "updatedAt": "2026-08-20T08:00:00.000Z",
+      "version": 1,
+      "isFictitious": true
+    }
+  ],
+  "acquisitionParties": [
+    {
+      "id": "00000000-0000-4000-8000-000000001601",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "role": "seller",
+      "displayName": "Vendeur A (fictif)",
+      "contact": "+261 00 000 0001 (fictif)"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001602",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "role": "notary",
+      "displayName": "Étude notariale fictive",
+      "contact": "notaire.fictif@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001603",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "role": "seller",
+      "displayName": "Vendeuse B (fictive)",
+      "contact": "+261 00 000 0002 (fictif)"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001604",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "role": "surveyor",
+      "displayName": "Géomètre fictif",
+      "contact": "geometre.fictif@example.invalid"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001605",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "role": "seller",
+      "displayName": "Vendeur C (fictif)",
+      "contact": "+261 00 000 0003 (fictif)"
+    }
+  ],
+  "acquisitionAgreements": [
+    {
+      "id": "00000000-0000-4000-8000-000000001701",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "version": 1,
+      "agreedPriceMinor": 1000000,
+      "agreedOn": "2026-05-02",
+      "supersededAt": null,
+      "note": "Prix convenu (exemple)"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001702",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "version": 1,
+      "agreedPriceMinor": 650000,
+      "agreedOn": "2025-08-01",
+      "supersededAt": "2025-09-15T08:00:00.000Z",
+      "note": "Prix initial"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001703",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "version": 2,
+      "agreedPriceMinor": 600000,
+      "agreedOn": "2025-09-15",
+      "supersededAt": null,
+      "note": "Prix révisé après mesure"
+    }
+  ],
+  "acquisitionSteps": [
+    {
+      "id": "00000000-0000-4000-8000-000000001801",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "visit",
+      "label": "Visite du terrain",
+      "order": 1,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-03-15",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001802",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "document_check",
+      "label": "Vérification des documents",
+      "order": 2,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-04-10",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001803",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "seller_agreement",
+      "label": "Accord avec le vendeur",
+      "order": 3,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-05-02",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001804",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "seller_payment",
+      "label": "Paiements au vendeur",
+      "order": 4,
+      "status": "in_progress",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": "2026-12-15",
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001805",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "notary",
+      "label": "Intervention du notaire",
+      "order": 5,
+      "status": "waiting_third_party",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": "2026-10-31",
+      "plannedDate": "2026-10-20",
+      "actualDate": null,
+      "blockedReason": null,
+      "references": [
+        {
+          "kind": "Rendez-vous",
+          "value": "RDV-EX-12 (exemple)"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001806",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "surveyor",
+      "label": "Intervention du géomètre",
+      "order": 6,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": "2027-01-20",
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001807",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "boundary_marking",
+      "label": "Bornage",
+      "order": 7,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001808",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "registration",
+      "label": "Enregistrement",
+      "order": 8,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001809",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "type": "title",
+      "label": "Démarches de titre",
+      "order": 9,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001810",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "visit",
+      "label": "Visite du terrain",
+      "order": 1,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2025-06-10",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001811",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "document_check",
+      "label": "Vérification des documents",
+      "order": 2,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2025-07-05",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001812",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "seller_agreement",
+      "label": "Accord avec le vendeur",
+      "order": 3,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2025-08-01",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001813",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "seller_payment",
+      "label": "Paiements au vendeur",
+      "order": 4,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-02-28",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001814",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "notary",
+      "label": "Intervention du notaire",
+      "order": 5,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-03-20",
+      "blockedReason": null,
+      "references": [
+        {
+          "kind": "Acte",
+          "value": "Référence d’acte EX-0001 (fictive)"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001815",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "surveyor",
+      "label": "Intervention du géomètre",
+      "order": 6,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-05-12",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001816",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "boundary_marking",
+      "label": "Bornage",
+      "order": 7,
+      "status": "blocked",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": "2026-09-30",
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": "Limite contestée par un voisin, médiation en attente (exemple)",
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001817",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "registration",
+      "label": "Enregistrement",
+      "order": 8,
+      "status": "waiting_third_party",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": "2026-11-15",
+      "actualDate": null,
+      "blockedReason": null,
+      "references": [
+        {
+          "kind": "Récépissé de dépôt",
+          "value": "REC-EX-77 (fictif)"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001818",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "type": "title",
+      "label": "Démarches de titre",
+      "order": 9,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000104",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001819",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "visit",
+      "label": "Visite du terrain",
+      "order": 1,
+      "status": "done",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": "2026-08-25",
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001820",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "document_check",
+      "label": "Vérification des documents",
+      "order": 2,
+      "status": "blocked",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": "2026-10-15",
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": "Le vendeur n’a pas encore fourni les documents demandés (exemple)",
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001821",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "seller_agreement",
+      "label": "Accord avec le vendeur",
+      "order": 3,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001822",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "seller_payment",
+      "label": "Paiements au vendeur",
+      "order": 4,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001823",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "notary",
+      "label": "Intervention du notaire",
+      "order": 5,
+      "status": "not_applicable",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001824",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "surveyor",
+      "label": "Intervention du géomètre",
+      "order": 6,
+      "status": "not_applicable",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001825",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "boundary_marking",
+      "label": "Bornage",
+      "order": 7,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001826",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "registration",
+      "label": "Enregistrement",
+      "order": 8,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001827",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "type": "title",
+      "label": "Démarches de titre",
+      "order": 9,
+      "status": "todo",
+      "responsibleUserId": "00000000-0000-4000-8000-000000000101",
+      "dueDate": null,
+      "plannedDate": null,
+      "actualDate": null,
+      "blockedReason": null,
+      "references": []
+    }
+  ],
+  "acquisitionFollowUps": [
+    {
+      "id": "00000000-0000-4000-8000-000000001901",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "stepId": "00000000-0000-4000-8000-000000001805",
+      "date": "2026-10-25",
+      "action": "Relance téléphonique de l’étude notariale",
+      "contactPartyId": "00000000-0000-4000-8000-000000001602",
+      "nextFollowUpDate": "2026-11-05",
+      "authorUserId": "00000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001902",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "stepId": "00000000-0000-4000-8000-000000001816",
+      "date": "2026-09-20",
+      "action": "Réunion de médiation demandée",
+      "contactPartyId": "00000000-0000-4000-8000-000000001604",
+      "nextFollowUpDate": "2026-10-20",
+      "authorUserId": "00000000-0000-4000-8000-000000000104"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001903",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "stepId": "00000000-0000-4000-8000-000000001816",
+      "date": "2026-10-21",
+      "action": "Médiation reportée par les voisins",
+      "contactPartyId": null,
+      "nextFollowUpDate": "2026-11-10",
+      "authorUserId": "00000000-0000-4000-8000-000000000104"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001904",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "stepId": "00000000-0000-4000-8000-000000001820",
+      "date": "2026-10-16",
+      "action": "Rappel au vendeur pour les documents",
+      "contactPartyId": "00000000-0000-4000-8000-000000001605",
+      "nextFollowUpDate": "2026-11-01",
+      "authorUserId": "00000000-0000-4000-8000-000000000101"
+    }
+  ],
+  "acquisitionDocuments": [
+    {
+      "id": "00000000-0000-4000-8000-000000002001",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "stepId": "00000000-0000-4000-8000-000000001803",
+      "title": "Promesse de vente (fictive)",
+      "role": "contract",
+      "accessLevel": "sensitive",
+      "fileRef": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002002",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "stepId": "00000000-0000-4000-8000-000000001801",
+      "title": "Notes de visite",
+      "role": "note",
+      "accessLevel": "standard",
+      "fileRef": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002003",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "stepId": "00000000-0000-4000-8000-000000001815",
+      "title": "Plan de relevé (fictif)",
+      "role": "plan",
+      "accessLevel": "sensitive",
+      "fileRef": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002004",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "stepId": "00000000-0000-4000-8000-000000001817",
+      "title": "Récépissé de dépôt (fictif)",
+      "role": "receipt",
+      "accessLevel": "sensitive",
+      "fileRef": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002005",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "stepId": "00000000-0000-4000-8000-000000001819",
+      "title": "Photos de visite (aucun fichier en démo)",
+      "role": "note",
+      "accessLevel": "standard",
+      "fileRef": null
+    }
+  ],
+  "acquisitionBudgets": [
+    {
+      "id": "00000000-0000-4000-8000-000000002401",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "category": "notary",
+      "budgetMinor": 90000
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002402",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "category": "surveyor",
+      "budgetMinor": 50000
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002403",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "category": "registration",
+      "budgetMinor": 40000
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002404",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "category": "travel",
+      "budgetMinor": 20000
+    }
+  ],
+  "financeDocuments": [
+    {
+      "id": "00000000-0000-4000-8000-000000002101",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "expense",
+      "nature": "land_purchase",
+      "category": "seller_price",
+      "label": "Prix d’achat convenu",
+      "amountMinor": 1000000,
+      "status": "validated",
+      "date": "2026-05-02",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "acquisitionStepId": "00000000-0000-4000-8000-000000001804",
+      "agreementId": "00000000-0000-4000-8000-000000001701",
+      "counterpartyPartyId": "00000000-0000-4000-8000-000000001601"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002102",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "expense",
+      "nature": "acquisition_fee",
+      "category": "notary",
+      "label": "Provision notaire (exemple)",
+      "amountMinor": 80000,
+      "status": "validated",
+      "date": "2026-10-01",
+      "acquisitionId": "00000000-0000-4000-8000-000000001501",
+      "acquisitionStepId": "00000000-0000-4000-8000-000000001805",
+      "agreementId": null,
+      "counterpartyPartyId": "00000000-0000-4000-8000-000000001602"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002103",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "expense",
+      "nature": "land_purchase",
+      "category": "seller_price",
+      "label": "Prix d’achat révisé",
+      "amountMinor": 600000,
+      "status": "validated",
+      "date": "2025-09-15",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "acquisitionStepId": "00000000-0000-4000-8000-000000001813",
+      "agreementId": "00000000-0000-4000-8000-000000001703",
+      "counterpartyPartyId": "00000000-0000-4000-8000-000000001603"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002104",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "expense",
+      "nature": "acquisition_fee",
+      "category": "surveyor",
+      "label": "Honoraires géomètre (exemple)",
+      "amountMinor": 45000,
+      "status": "validated",
+      "date": "2026-05-12",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "acquisitionStepId": "00000000-0000-4000-8000-000000001815",
+      "agreementId": null,
+      "counterpartyPartyId": "00000000-0000-4000-8000-000000001604"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002105",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "expense",
+      "nature": "acquisition_fee",
+      "category": "registration",
+      "label": "Frais d’enregistrement estimés",
+      "amountMinor": 30000,
+      "status": "draft",
+      "date": "2026-10-10",
+      "acquisitionId": "00000000-0000-4000-8000-000000001502",
+      "acquisitionStepId": "00000000-0000-4000-8000-000000001817",
+      "agreementId": null,
+      "counterpartyPartyId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002106",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "expense",
+      "nature": "acquisition_fee",
+      "category": "travel",
+      "label": "Déplacement de visite",
+      "amountMinor": 15000,
+      "status": "validated",
+      "date": "2026-08-25",
+      "acquisitionId": "00000000-0000-4000-8000-000000001503",
+      "acquisitionStepId": "00000000-0000-4000-8000-000000001819",
+      "agreementId": null,
+      "counterpartyPartyId": null
+    }
+  ],
+  "settlements": [
+    {
+      "id": "00000000-0000-4000-8000-000000002201",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002101",
+      "kind": "payment",
+      "amountMinor": 300000,
+      "date": "2026-05-10",
+      "paidBy": {
+        "kind": "cash_account",
+        "cashAccountId": "00000000-0000-4000-8000-000000000402",
+        "userId": null
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002202",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002101",
+      "kind": "payment",
+      "amountMinor": 200000,
+      "date": "2026-08-10",
+      "paidBy": {
+        "kind": "cash_account",
+        "cashAccountId": "00000000-0000-4000-8000-000000000402",
+        "userId": null
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002203",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002102",
+      "kind": "payment",
+      "amountMinor": 80000,
+      "date": "2026-10-02",
+      "paidBy": {
+        "kind": "member_advance",
+        "cashAccountId": null,
+        "userId": "00000000-0000-4000-8000-000000000102"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002204",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002103",
+      "kind": "payment",
+      "amountMinor": 350000,
+      "date": "2025-10-01",
+      "paidBy": {
+        "kind": "cash_account",
+        "cashAccountId": "00000000-0000-4000-8000-000000000402",
+        "userId": null
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002205",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002103",
+      "kind": "payment",
+      "amountMinor": 250000,
+      "date": "2026-02-28",
+      "paidBy": {
+        "kind": "cash_account",
+        "cashAccountId": "00000000-0000-4000-8000-000000000404",
+        "userId": null
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002206",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002104",
+      "kind": "payment",
+      "amountMinor": 45000,
+      "date": "2026-05-15",
+      "paidBy": {
+        "kind": "cash_account",
+        "cashAccountId": "00000000-0000-4000-8000-000000000404",
+        "userId": null
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002207",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "documentId": "00000000-0000-4000-8000-000000002106",
+      "kind": "payment",
+      "amountMinor": 15000,
+      "date": "2026-08-25",
+      "paidBy": {
+        "kind": "cash_account",
+        "cashAccountId": "00000000-0000-4000-8000-000000000401",
+        "userId": null
+      }
+    }
+  ],
+  "advanceReimbursements": [
+    {
+      "id": "00000000-0000-4000-8000-000000002301",
+      "organizationId": "00000000-0000-4000-8000-000000000001",
+      "settlementId": "00000000-0000-4000-8000-000000002203",
+      "userId": "00000000-0000-4000-8000-000000000102",
+      "amountMinor": 80000,
+      "date": "2026-10-20",
+      "fromCashAccountId": "00000000-0000-4000-8000-000000000401"
+    }
+  ]
+}

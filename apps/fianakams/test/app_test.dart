@@ -1,0 +1,377 @@
+import 'package:fianakams/app/app.dart';
+import 'package:fianakams/app/shell.dart';
+import 'package:fianakams/core/config/app_config.dart';
+import 'package:fianakams/core/domain/local_time.dart';
+import 'package:fianakams/core/local/demo_identity.dart';
+import 'package:fianakams/core/local/fixture_data.dart';
+import 'package:fianakams/features/farms/presentation/farm_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+import 'support/fixtures.dart';
+
+const phone = Size(400, 800);
+const tablet = Size(800, 1000);
+const desktop = Size(1280, 900);
+
+Future<ProviderContainer> pumpApp(
+  WidgetTester tester, {
+  AppConfig config = const AppConfig.local(),
+  Size size = phone,
+  String? userId,
+}) async {
+  await initializeDateFormatting('fr');
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      retry: (retryCount, error) => null,
+      overrides: [
+        appConfigProvider.overrideWithValue(config),
+        localLatencyProvider.overrideWithValue(Duration.zero),
+        fixtureDataProvider.overrideWith((ref) async => testFixtures),
+        clockProvider.overrideWithValue(() => fixedNow),
+      ],
+      child: const FianakamsApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+  final container = ProviderScope.containerOf(tester.element(find.byType(FianakamsApp)));
+  if (userId != null) {
+    container.read(demoUserProvider.notifier).select(userId);
+    await tester.pumpAndSettle();
+  }
+  return container;
+}
+
+Future<void> openFromMore(WidgetTester tester, String label) async {
+  await tester.tap(find.text('Plus'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, label));
+  await tester.pumpAndSettle();
+}
+
+Future<void> goTo(WidgetTester tester, String label) async {
+  await tester.tap(find.descendant(of: find.byType(SideMenu), matching: find.text(label)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> chooseFarm(WidgetTester tester, String label) async {
+  await tester.tap(find.byKey(const Key('farm-selector')).first);
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, label).last);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('le mode local affiche un bandeau, le profil et la première ferme accessible', (tester) async {
+    await pumpApp(tester);
+    expect(find.textContaining('Mode local — données fictives'), findsOneWidget);
+    expect(find.textContaining('profil Administratrice'), findsOneWidget);
+    expect(find.text('Tableau de bord'), findsOneWidget);
+    expect(find.text('Ferme Côte Est (démo)'), findsWidgets);
+    expect(find.text('Fictive'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(SideMenu), findsNothing);
+  });
+
+  testWidgets('le tableau de bord suit la ferme choisie et nomme la marge sans la calculer', (tester) async {
+    final container = await pumpApp(tester, size: desktop);
+    expect(find.text('Marge de gestion simplifiée'), findsOneWidget);
+    expect(find.textContaining('Pas un bénéfice comptable'), findsOneWidget);
+    expect(find.text('Peser les porcs'), findsWidgets);
+    expect(find.text('Ramasser les œufs'), findsNothing);
+    expect(find.text('10,25 ha'), findsOneWidget, reason: 'terrains Côte Est 8,75 + 1,5 ha');
+
+    await chooseFarm(tester, 'Ferme Hautes Terres (démo)');
+    expect(container.read(farmScopeProvider).requireValue.label, 'Ferme Hautes Terres (démo)');
+    expect(find.text('Ramasser les œufs'), findsWidgets);
+    expect(find.text('Peser les porcs'), findsNothing);
+    expect(find.text('13,3 ha'), findsOneWidget);
+    expect(find.text('Tâche de l’autre entreprise'), findsNothing);
+  });
+
+  testWidgets('« Toutes les fermes » liste les sites inclus et compte chaque élément une fois', (tester) async {
+    await pumpApp(tester, size: desktop);
+    await chooseFarm(tester, 'Toutes les fermes');
+    expect(find.textContaining('Vue consolidée de vos fermes accessibles'), findsOneWidget);
+    expect(find.text('26,55 ha'), findsOneWidget);
+    await goTo(tester, 'Tâches');
+    expect(find.text('Ferme'), findsOneWidget, reason: 'colonne ferme en vue consolidée');
+    for (final title in ['Ramasser les œufs', 'Peser les porcs', 'Nettoyer les abreuvoirs']) {
+      expect(find.text(title), findsOneWidget);
+    }
+    expect(find.text('Tâche de l’autre entreprise'), findsNothing);
+  });
+
+  testWidgets('un employé ne voit que sa ferme, sans vue consolidée ni finances', (tester) async {
+    await pumpApp(tester, size: desktop, userId: employeeHt);
+    expect(find.text('Ferme Hautes Terres (démo)'), findsWidgets);
+    await tester.tap(find.byKey(const Key('farm-selector')));
+    await tester.pumpAndSettle();
+    expect(find.text('Toutes les fermes'), findsNothing, reason: 'une seule ferme : sélecteur inactif');
+    await goTo(tester, 'Tâches');
+    expect(find.text('Ramasser les œufs'), findsOneWidget);
+    expect(find.text('Peser les porcs'), findsNothing);
+    await goTo(tester, 'Finances');
+    expect(find.text('Finances non accessibles sur cette ferme'), findsOneWidget);
+    expect(find.text('Caisse Hautes Terres (démo)'), findsNothing);
+    expect(find.text('Caisse familiale partagée (démo)'), findsNothing);
+  });
+
+  testWidgets('la météo signale démonstration, péremption, absence et erreur', (tester) async {
+    final container = await pumpApp(tester, size: desktop);
+    expect(find.text('Météo extérieure'), findsOneWidget);
+    expect(find.text('Périmée'), findsOneWidget, reason: 'copie Côte Est expirée');
+    expect(find.textContaining('Prévision périmée'), findsOneWidget);
+    expect(find.text('Suggestions à examiner'), findsNothing);
+
+    final remote = find.widgetWithText(ChoiceChip, 'Rizière éloignée (exemple)');
+    await tester.ensureVisible(remote);
+    await tester.pumpAndSettle();
+    await tester.tap(remote);
+    await tester.pumpAndSettle();
+    expect(find.text('Données de démonstration'), findsOneWidget);
+    expect(find.textContaining('coordonnées du terrain'), findsOneWidget);
+    expect(find.textContaining('UTC+3'), findsWidgets);
+
+    await chooseFarm(tester, 'Ferme Hautes Terres (démo)');
+    expect(find.text('Suggestions à examiner'), findsOneWidget);
+    expect(find.text('À examiner'), findsNWidgets(2));
+    expect(find.textContaining('intérieur du poulailler'), findsWidgets);
+    final replan = tester.widget<ButtonStyleButton>(
+      find.ancestor(of: find.text('Replanifier (bientôt)').first, matching: find.bySubtype<ButtonStyleButton>()),
+    );
+    expect(replan.onPressed, isNull, reason: 'aucune replanification sans validation humaine');
+
+    container.read(localSimulationProvider.notifier).setWeatherFailure(true);
+    await tester.pumpAndSettle();
+    expect(find.text('Erreur du fournisseur'), findsOneWidget);
+
+    container.read(localSimulationProvider.notifier).setWeatherFailure(false);
+    await chooseFarm(tester, 'Ferme Sud-Ouest (démo)');
+    expect(find.text('Coordonnées absentes'), findsOneWidget);
+  });
+
+  testWidgets('la navigation mène aux tâches, terrains et lots de la ferme', (tester) async {
+    await pumpApp(tester, userId: employeeHt);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Tâches')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ramasser les œufs'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'parcelle');
+    await tester.pumpAndSettle();
+    expect(find.text('Ramasser les œufs'), findsNothing);
+
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Exploitation')));
+    await tester.pumpAndSettle();
+    expect(find.text('Grand terrain (exemple)'), findsOneWidget);
+    expect(find.textContaining('Reste 2,25 ha'), findsOneWidget);
+    await tester.tap(find.text('Parcelles'));
+    await tester.pumpAndSettle();
+    expect(find.text('Parcelle Nord'), findsOneWidget);
+    expect(find.text('Rizière Est'), findsNothing);
+    await tester.tap(find.text('Lots d’animaux'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pondeuses bâtiment 1'), findsOneWidget);
+  });
+
+  testWidgets('les finances séparent comptes de ferme et comptes partagés, sans solde', (tester) async {
+    await pumpApp(tester, size: desktop);
+    await chooseFarm(tester, 'Ferme Hautes Terres (démo)');
+    await goTo(tester, 'Finances');
+    expect(find.text('Caisse Hautes Terres (démo)'), findsOneWidget);
+    expect(find.text('Caisse familiale partagée (démo)'), findsOneWidget);
+    expect(find.text('Mobile money Côte Est (démo)'), findsNothing);
+    expect(find.text('Partagé'), findsNWidgets(2));
+    expect(find.textContaining('sans solde'), findsOneWidget);
+  });
+
+  testWidgets('les fermes montrent terrains, surfaces et équipe aux responsables', (tester) async {
+    await pumpApp(tester, size: desktop, userId: managerHtCe);
+    await goTo(tester, 'Fermes');
+    expect(find.text('2 ferme(s) accessible(s)'), findsOneWidget);
+    expect(find.text('Ferme Sud-Ouest (démo)'), findsNothing);
+    expect(find.text('Employée Côte Est démo'), findsOneWidget);
+    expect(find.textContaining('Total : 10,25 ha'), findsOneWidget);
+  });
+
+  testWidgets('acquisitions : liste filtrable et trois axes indépendants', (tester) async {
+    await pumpApp(tester, size: desktop);
+    await goTo(tester, 'Acquisitions foncières');
+    expect(find.textContaining('ne certifie ni une procédure légale'), findsOneWidget);
+    for (final name in [
+      'Terrain voisin Hautes Terres (démo)',
+      'Rizière éloignée Côte Est (démo)',
+      'Parcelle en prospection, destination à définir (démo)',
+    ]) {
+      expect(find.text(name), findsOneWidget);
+    }
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Ferme non définie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Terrain voisin Hautes Terres (démo)'), findsNothing);
+    expect(find.text('Parcelle en prospection, destination à définir (démo)'), findsOneWidget);
+    expect(find.text('Sans prix convenu'), findsOneWidget);
+  });
+
+  testWidgets('un dossier payé reste ouvert, avec son blocage et sa synthèse', (tester) async {
+    await pumpApp(tester, size: desktop);
+    await goTo(tester, 'Acquisitions foncières');
+    await tester.tap(find.text('Rizière éloignée Côte Est (démo)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dossier foncier'), findsOneWidget);
+    expect(find.text('Vendeur intégralement payé'), findsOneWidget);
+    expect(find.textContaining('Dossier non clôturé'), findsOneWidget);
+    expect(find.text('Démarches administratives'), findsWidgets);
+    expect(find.textContaining('Blocage : Limite contestée'), findsOneWidget);
+    expect(find.text('Disponible pour l’exploitation'), findsWidgets);
+    expect(find.textContaining('Version 2'), findsOneWidget);
+    expect(find.text('Estimations en brouillon'), findsOneWidget);
+  });
+
+  testWidgets('sans droit documentaire, contacts et pièces sensibles restent masqués', (tester) async {
+    await pumpApp(tester, size: desktop, userId: managerHtCe);
+    await goTo(tester, 'Acquisitions foncières');
+    expect(find.text('Parcelle en prospection, destination à définir (démo)'), findsNothing);
+    await tester.tap(find.text('Terrain voisin Hautes Terres (démo)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pièce protégée'), findsWidgets);
+    expect(find.text('Promesse de vente (fictive)'), findsNothing);
+    expect(find.textContaining('+261'), findsNothing);
+    expect(find.text('Reste au vendeur'), findsOneWidget);
+  });
+
+  testWidgets('un employé n’a accès à aucun dossier foncier', (tester) async {
+    await pumpApp(tester, userId: employeeCe);
+    await openFromMore(tester, 'Acquisitions foncières');
+    expect(find.text('Aucun dossier foncier'), findsOneWidget);
+  });
+
+  testWidgets('une panne réseau simulée affiche l’état d’erreur puis la reprise', (tester) async {
+    final container = await pumpApp(tester);
+    container.read(localSimulationProvider.notifier).setNetworkFailure(true);
+    await tester.pumpAndSettle();
+    expect(find.text('Connexion impossible'), findsWidgets);
+    expect(find.textContaining('panne réseau simulée'), findsOneWidget);
+
+    container.read(localSimulationProvider.notifier).setNetworkFailure(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Connexion impossible'), findsNothing);
+    expect(find.text('Ferme Côte Est (démo)'), findsWidgets);
+  });
+
+  testWidgets('le bouton Réessayer relance le chargement', (tester) async {
+    final container = await pumpApp(tester);
+    container.read(localSimulationProvider.notifier).setNetworkFailure(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Réessayer').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Connexion impossible'), findsWidgets);
+  });
+
+  testWidgets('les paramètres changent le profil de démonstration', (tester) async {
+    final container = await pumpApp(tester);
+    await openFromMore(tester, 'Paramètres');
+    await tester.scrollUntilVisible(find.text('Employée Côte Est'), 200);
+    tester.widget<ListTile>(find.widgetWithText(ListTile, 'Employée Côte Est')).onTap!();
+    await tester.pumpAndSettle();
+    expect(container.read(demoUserProvider), employeeCe);
+    expect(find.textContaining('profil Employée Côte Est'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Simuler une panne réseau'), 200);
+    expect(find.text('Simuler une panne réseau'), findsOneWidget);
+  });
+
+  testWidgets('sur téléphone, « Plus » ouvre fermes, foncier, assistant et notifications', (tester) async {
+    await pumpApp(tester);
+    await openFromMore(tester, 'Assistant');
+    expect(find.text('Assistant non activé'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+
+    await openFromMore(tester, 'Notifications');
+    expect(find.text('Tâche soumise à validation : Peser les porcs'), findsOneWidget);
+
+    await openFromMore(tester, 'Fermes');
+    expect(find.text('3 ferme(s) accessible(s)'), findsOneWidget);
+  });
+
+  testWidgets('le bouton de notifications annonce les non-lues', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byTooltip('Notifications (1 non lues)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tâche soumise à validation : Peser les porcs'), findsOneWidget);
+  });
+
+  testWidgets('un ordinateur utilise le menu latéral complet', (tester) async {
+    await pumpApp(tester, size: desktop);
+    expect(find.byType(SideMenu), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Gestion agricole familiale'), findsOneWidget);
+    expect(find.text('SITES ET FONCIER'), findsOneWidget);
+    expect(tester.getSize(find.byType(SideMenu)).width, SideMenu.expandedWidth);
+
+    await goTo(tester, 'Paramètres');
+    expect(find.text('Profil de démonstration'), findsOneWidget);
+  });
+
+  testWidgets('une tablette utilise le menu latéral réduit', (tester) async {
+    await pumpApp(tester, size: tablet);
+    expect(tester.getSize(find.byType(SideMenu)).width, SideMenu.collapsedWidth);
+    expect(find.text('Gestion agricole familiale'), findsNothing);
+  });
+
+  for (final (name, size) in [('téléphone', phone), ('tablette', tablet), ('ordinateur', desktop)]) {
+    testWidgets('aucun débordement de mise en page sur $name', (tester) async {
+      await pumpApp(tester, size: size);
+      Future<void> visit(String label) async {
+        if (size == phone) {
+          final primary = find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+          if (primary.evaluate().isNotEmpty) {
+            await tester.tap(primary);
+            await tester.pumpAndSettle();
+          } else {
+            await openFromMore(tester, label);
+          }
+        } else {
+          final byTooltip = find.descendant(of: find.byType(SideMenu), matching: find.byTooltip(label));
+          await tester.tap(
+            byTooltip.evaluate().isNotEmpty
+                ? byTooltip.first
+                : find.descendant(of: find.byType(SideMenu), matching: find.text(label)),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull, reason: '$label sur $name');
+      }
+
+      for (final label in ['Tâches', 'Exploitation', 'Finances', 'Fermes', 'Acquisitions foncières', 'Accueil']) {
+        await visit(label);
+      }
+      await visit('Acquisitions foncières');
+      final file = find.text('Terrain voisin Hautes Terres (démo)');
+      await tester.scrollUntilVisible(file, 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(file);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'dossier foncier sur $name');
+    });
+  }
+
+  testWidgets('le mode connecté renvoie vers une connexion non disponible', (tester) async {
+    await pumpApp(
+      tester,
+      config: AppConfig.resolve(rawMode: 'remote', rawApiBaseUrl: 'https://api.exemple.invalid', isRelease: false),
+    );
+    expect(find.text('Connexion pas encore disponible'), findsOneWidget);
+    expect(find.textContaining('Mode local — données fictives'), findsNothing);
+  });
+
+  testWidgets('une configuration invalide est signalée', (tester) async {
+    await pumpApp(
+      tester,
+      config: AppConfig.resolve(rawMode: '', rawApiBaseUrl: '', isRelease: true),
+    );
+    expect(find.text('Configuration invalide'), findsOneWidget);
+  });
+}

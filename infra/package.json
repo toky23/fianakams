@@ -1,0 +1,21 @@
+{
+  "name": "@fianakams/infra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "synth": "cdk synth --profile default --context stage=dev --quiet",
+    "diff": "cdk diff --profile default --context stage=dev",
+    "aws:whoami": "aws sts get-caller-identity --profile default"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.275.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "aws-cdk": "2.1147.0",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15"
+  }
+}

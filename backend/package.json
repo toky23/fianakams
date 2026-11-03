@@ -1,0 +1,21 @@
+{
+  "name": "@fianakams/backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "FIANAKAMS_MODE=local tsx watch src/local/server.ts",
+    "start:local": "FIANAKAMS_MODE=local tsx src/local/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.164",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "tsx": "4.23.15",
+    "yaml": "2.9.1"
+  }
+}
