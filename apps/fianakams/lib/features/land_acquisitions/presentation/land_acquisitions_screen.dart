@@ -12,12 +12,14 @@ import '../../../core/ui/status_badge.dart';
 import '../../farms/presentation/farm_providers.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../data/land_acquisitions_repository.dart';
+import '../domain/acquisition_responsibles.dart';
 import '../domain/land_acquisition.dart';
+import 'acquisition_responsibles_providers.dart';
 import 'acquisition_views.dart';
 
 const _noDestination = 'none';
 
-/// Dossiers d'acquisition foncière visibles, filtrables par destination, état et échéance.
+/// Dossiers d'acquisition foncière visibles, filtrables par destination, état, échéance et responsable.
 class LandAcquisitionsScreen extends ConsumerStatefulWidget {
   const LandAcquisitionsScreen({super.key});
 
@@ -31,10 +33,21 @@ class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen>
   /// Filtre d'échéance local, indépendant des filtres de destination et d'état.
   AcquisitionDueFilter? _due;
 
+  /// Choix de responsable ; il n'est transmis au serveur que s'il fait encore partie des choix proposés.
+  ResponsibleSelection _responsible = ResponsibleSelection.all;
+
   @override
   Widget build(BuildContext context) {
     final farms = ref.watch(myFarmsProvider).value?.farms ?? const [];
-    final provider = landAcquisitionsProvider(_filter);
+    // Le filtre n'apparaît (et ne s'applique) qu'une fois les choix connus ; en cas d'échec, la liste reste complète.
+    final responsibles = ref.watch(acquisitionResponsiblesProvider).value;
+    final provider = landAcquisitionsProvider(
+      AcquisitionFilter(
+        destination: _filter.destination,
+        status: _filter.status,
+        responsibleUserId: responsibles == null ? null : _responsible.queryUserId(responsibles),
+      ),
+    );
     return PageScaffold(
       title: 'Acquisitions foncières',
       subtitle: 'Dossiers de suivi par terrain : démarches, vendeur, disponibilité',
@@ -86,6 +99,12 @@ class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen>
                         for (final s in AcquisitionStatus.values) DropdownMenuEntry(value: s, label: s.label),
                       ],
                     ),
+                    if (responsibles != null && responsibles.canFilter)
+                      _ResponsibleFilter(
+                        responsibles: responsibles,
+                        selection: _responsible,
+                        onSelected: (value) => setState(() => _responsible = value),
+                      ),
                     Text('Échéance', style: Theme.of(context).textTheme.labelLarge),
                     for (final (value, label) in [
                       (null, 'Toutes'),
@@ -104,6 +123,15 @@ class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen>
                       ),
                   ],
                 ),
+                if (responsibles?.limitation case final note?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: FkSpacing.xs),
+                    child: Text(
+                      note,
+                      key: const Key('acquisition-responsible-note'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -124,6 +152,39 @@ class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen>
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Filtre par responsable : « Tous », « Mes dossiers » si l'identité est fiable, puis les responsables
+/// dont le nom est déjà accessible. Une liste déroulante, comme l'état, garde le panneau compact sur
+/// téléphone quel que soit le nombre de responsables. Aucun identifiant n'est affiché.
+class _ResponsibleFilter extends StatelessWidget {
+  const _ResponsibleFilter({required this.responsibles, required this.selection, required this.onSelected});
+
+  final AcquisitionResponsibles responsibles;
+  final ResponsibleSelection selection;
+  final ValueChanged<ResponsibleSelection> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final applicable = selection.effective(responsibles);
+    return KeyedSubtree(
+      key: const Key('acquisition-responsible-filter'),
+      // La clé suit le choix applicable : le champ se réinitialise si ce choix disparaît.
+      child: DropdownMenu<ResponsibleSelection>(
+        key: ValueKey(applicable),
+        label: const Text('Responsable'),
+        initialSelection: applicable,
+        onSelected: (value) => onSelected(value ?? ResponsibleSelection.all),
+        dropdownMenuEntries: [
+          const DropdownMenuEntry(value: ResponsibleSelection.all, label: 'Tous'),
+          if (responsibles.currentUserId != null)
+            const DropdownMenuEntry(value: ResponsibleSelection.mine, label: 'Mes dossiers'),
+          for (final choice in responsibles.named)
+            DropdownMenuEntry(value: ResponsibleSelection.member(choice.userId), label: choice.label),
         ],
       ),
     );

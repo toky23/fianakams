@@ -6,20 +6,29 @@ import '../../organization/presentation/organization_providers.dart';
 import '../domain/land_acquisition.dart';
 
 /// Filtres serveur de la liste ; `destination` vaut un identifiant de ferme ou `none`.
+/// `responsibleUserId` ne restreint que parmi les dossiers déjà visibles de l'utilisateur.
 @immutable
 class AcquisitionFilter {
-  const AcquisitionFilter({this.destination, this.status});
+  const AcquisitionFilter({this.destination, this.status, this.responsibleUserId});
   final String? destination;
   final AcquisitionStatus? status;
+  final String? responsibleUserId;
 
-  Map<String, String> toQuery() => {'destination': ?destination, 'status': ?status?.wire};
+  Map<String, String> toQuery() => {
+    'destination': ?destination,
+    'status': ?status?.wire,
+    'responsibleUserId': ?responsibleUserId,
+  };
 
   @override
   bool operator ==(Object other) =>
-      other is AcquisitionFilter && other.destination == destination && other.status == status;
+      other is AcquisitionFilter &&
+      other.destination == destination &&
+      other.status == status &&
+      other.responsibleUserId == responsibleUserId;
 
   @override
-  int get hashCode => Object.hash(destination, status);
+  int get hashCode => Object.hash(destination, status, responsibleUserId);
 }
 
 class LandAcquisitionsRepository {

@@ -6,6 +6,7 @@ import 'package:fianakams/core/local/demo_identity.dart';
 import 'package:fianakams/core/local/fixture_data.dart';
 import 'package:fianakams/features/farms/presentation/farm_providers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -261,6 +262,186 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(prospection), findsOneWidget);
     expect(find.text(neighbour), findsNothing);
+  });
+
+  group('acquisitions : filtre par responsable', () {
+    const prospection = 'Parcelle en prospection, destination à définir (démo)';
+    const neighbour = 'Terrain voisin Hautes Terres (démo)';
+    const rice = 'Rizière éloignée Côte Est (démo)';
+    const responsable = 'Responsable deux fermes démo';
+    const dropdown = Key('acquisition-responsible-filter');
+    Finder chip(String label) => find.widgetWithText(ChoiceChip, label);
+    Finder due(String key) => find.byKey(Key('acquisition-due-filter-$key'));
+    Finder entry(String label) => find.widgetWithText(MenuItemButton, label);
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pick(WidgetTester tester, String label) async {
+      await tap(tester, find.byKey(dropdown));
+      await tap(tester, entry(label).last);
+    }
+
+    /// Libellés proposés par la liste « Responsable » (ouverte puis refermée).
+    Future<List<String>> offered(WidgetTester tester) async {
+      await tap(tester, find.byKey(dropdown));
+      final labels = <String>{
+        for (final text in tester.widgetList<Text>(
+          find.descendant(
+            of: find.descendant(of: find.byKey(dropdown), matching: find.byType(MenuItemButton)),
+            matching: find.byType(Text),
+          ),
+        ))
+          ?text.data,
+      }.toList();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      return labels;
+    }
+
+    void expectOnly(List<String> shown) {
+      for (final name in [neighbour, rice, prospection]) {
+        expect(find.text(name), shown.contains(name) ? findsOneWidget : findsNothing, reason: name);
+      }
+      if (shown.isEmpty) expect(find.text('Aucun dossier foncier'), findsOneWidget);
+    }
+
+    testWidgets('l’administratrice choisit Tous, Mes dossiers ou un responsable nommé, sans identifiant affiché', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: desktop);
+      await goTo(tester, 'Acquisitions foncières');
+      expect(await offered(tester), ['Tous', 'Mes dossiers', responsable], reason: 'aucun dossier : non proposé');
+      expect(find.byKey(const Key('acquisition-responsible-note')), findsNothing);
+      expect(find.textContaining('00000000-0000'), findsNothing);
+      expectOnly([neighbour, rice, prospection]);
+
+      await pick(tester, 'Mes dossiers');
+      expectOnly([neighbour, prospection]);
+      await pick(tester, responsable);
+      expectOnly([rice]);
+      await pick(tester, 'Tous');
+      expectOnly([neighbour, rice, prospection]);
+      expect(find.textContaining('00000000-0000'), findsNothing);
+    });
+
+    testWidgets('le responsable se combine avec la ferme et l’échéance, et reste actif quand ils changent', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: desktop);
+      await goTo(tester, 'Acquisitions foncières');
+
+      await pick(tester, 'Mes dossiers');
+      await tap(tester, chip('Ferme non définie'));
+      expectOnly([prospection]);
+      await tap(tester, due('withDueDate'));
+      expectOnly([prospection]);
+      await tap(tester, due('withoutDueDate'));
+      expectOnly([]);
+      await tap(tester, due('all'));
+      expectOnly([prospection]);
+
+      await pick(tester, responsable);
+      expectOnly([]);
+      await tap(tester, chip('Toutes').first);
+      expectOnly([rice]);
+      await tap(tester, chip('Ferme non définie'));
+      await pick(tester, 'Tous');
+      expectOnly([prospection]);
+      await tap(tester, chip('Toutes').first);
+      expectOnly([neighbour, rice, prospection]);
+    });
+
+    testWidgets('le responsable se combine avec l’état', (tester) async {
+      await pumpApp(tester, size: desktop);
+      await goTo(tester, 'Acquisitions foncières');
+      await pick(tester, 'Mes dossiers');
+      await tap(tester, find.byKey(const Key('acquisition-status-filter')));
+      await tap(tester, entry('Étude').last);
+      expectOnly([prospection]);
+      await pick(tester, responsable);
+      expectOnly([]);
+      await pick(tester, 'Tous');
+      expectOnly([prospection]);
+    });
+
+    testWidgets('un responsable de fermes ne voit que ses dossiers visibles et la limite des noms est signalée', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: desktop, userId: managerHtCe);
+      await goTo(tester, 'Acquisitions foncières');
+      expect(await offered(tester), ['Tous', 'Mes dossiers'], reason: 'ni son nom dupliqué, ni un nom non accessible');
+      expect(find.byKey(const Key('acquisition-responsible-note')), findsOneWidget);
+      expect(find.textContaining('leur nom n’est pas accessible'), findsOneWidget);
+      expect(find.textContaining('Administratrice'), findsNothing);
+      expect(find.textContaining('00000000-0000'), findsNothing);
+      expectOnly([neighbour, rice]);
+
+      await pick(tester, 'Mes dossiers');
+      expectOnly([rice]);
+      await pick(tester, 'Tous');
+      expectOnly([neighbour, rice]);
+      expect(find.text(prospection), findsNothing, reason: 'dossier central toujours invisible');
+    });
+
+    testWidgets('sans droit de lire les équipes, seul « Mes dossiers » est proposé, avec la limite', (tester) async {
+      await pumpApp(tester, size: desktop, userId: memberA);
+      await goTo(tester, 'Acquisitions foncières');
+      expect(await offered(tester), ['Tous', 'Mes dossiers']);
+      expect(find.byKey(const Key('acquisition-responsible-note')), findsOneWidget);
+      expectOnly([neighbour, prospection]);
+
+      await pick(tester, 'Mes dossiers');
+      expectOnly([]);
+      await pick(tester, 'Tous');
+      expectOnly([neighbour, prospection]);
+    });
+
+    testWidgets('un employé sans droit foncier ne reçoit aucun dossier ni nom', (tester) async {
+      await pumpApp(tester, size: desktop, userId: employeeHt);
+      await goTo(tester, 'Acquisitions foncières');
+      expectOnly([]);
+      expect(find.byKey(dropdown), findsNothing, reason: 'aucun dossier visible : rien à filtrer');
+      expect(find.byKey(const Key('acquisition-responsible-note')), findsNothing);
+      expect(find.textContaining('Responsable deux fermes'), findsNothing);
+    });
+
+    testWidgets('changer de profil abandonne un choix devenu indisponible au lieu de vider la liste', (tester) async {
+      final container = await pumpApp(tester, size: desktop);
+      await goTo(tester, 'Acquisitions foncières');
+      await pick(tester, responsable);
+      expectOnly([rice]);
+
+      container.read(demoUserProvider.notifier).select(managerHtCe);
+      await tester.pumpAndSettle();
+      expect(await offered(tester), ['Tous', 'Mes dossiers']);
+      expectOnly([neighbour, rice]);
+    });
+
+    testWidgets('sur téléphone, le filtre tient dans le panneau, sans débordement, et la liste reste atteignable', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await openFromMore(tester, 'Acquisitions foncières');
+      expect(find.byKey(dropdown), findsOneWidget);
+      expect(
+        tester.getRect(find.byKey(dropdown)).right,
+        lessThanOrEqualTo(400),
+        reason: 'dans la largeur du téléphone',
+      );
+
+      await pick(tester, responsable);
+      await tester.scrollUntilVisible(
+        find.text(rice),
+        200,
+        scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first,
+      );
+      expect(find.text(rice), findsOneWidget);
+      expect(find.text(neighbour), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('un dossier payé reste ouvert, avec son blocage et sa synthèse', (tester) async {

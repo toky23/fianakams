@@ -176,6 +176,38 @@ void main() {
       expect(() => list(adminA, {'destination': 'ailleurs'}), throwsA(isA<ValidationFailure>()));
     });
 
+    test('filtre par responsable : seulement parmi les dossiers visibles, combinable avec les autres filtres', () {
+      List<String> refs(String userId, Map<String, String> query) =>
+          list(userId, query).map((a) => a.reference).toList();
+
+      expect(refs(adminA, {'responsibleUserId': adminA}), ['ACQ-2026-001', 'ACQ-2026-007']);
+      expect(refs(adminA, {'responsibleUserId': managerHtCe}), ['ACQ-2025-004']);
+      expect(list(adminA, {'responsibleUserId': adminA}).every((a) => a.responsibleUserId == adminA), isTrue);
+      expect(refs(adminA, {'responsibleUserId': adminA, 'destination': 'none'}), ['ACQ-2026-007']);
+      expect(refs(adminA, {'responsibleUserId': adminA, 'status': 'study'}), ['ACQ-2026-007']);
+      expect(refs(adminA, {'responsibleUserId': adminA, 'status': 'procedures'}), isEmpty);
+      expect(refs(adminA, {'responsibleUserId': adminA, 'dueBefore': '2026-10-01'}), isEmpty);
+      expect(refs(adminA, {'responsibleUserId': managerHtCe, 'dueBefore': '2026-10-01'}), ['ACQ-2025-004']);
+      expect(refs(adminA, {'responsibleUserId': managerHtCe, 'destination': 'none'}), isEmpty);
+    });
+
+    test('filtre par responsable : ni dossier invisible, ni droit élargi, ni fuite d’existence', () {
+      // ACQ-2026-007 (portée entreprise, responsable : l'administratrice) reste invisible du responsable de fermes.
+      expect(list(managerHtCe, {'responsibleUserId': adminA}).map((a) => a.reference), ['ACQ-2026-001']);
+      expect(list(managerHtCe, {'responsibleUserId': managerHtCe}).map((a) => a.reference), ['ACQ-2025-004']);
+      // Sans droit foncier : toujours vide, quel que soit le responsable demandé.
+      for (final responsible in [adminA, managerHtCe, employeeHt]) {
+        expect(list(employeeHt, {'responsibleUserId': responsible}), isEmpty);
+        expect(list(employeeCe, {'responsibleUserId': responsible}), isEmpty);
+      }
+      // Un responsable sans dossier visible donne une liste vide, pas une erreur.
+      expect(list(memberA, {'responsibleUserId': memberA}), isEmpty);
+      expect(list(memberA, {'responsibleUserId': demoId('999')}), isEmpty);
+      // Sans filtre, la visibilité est inchangée.
+      expect(list(managerHtCe).map((a) => a.reference), ['ACQ-2025-004', 'ACQ-2026-001']);
+      expect(() => list(adminA, {'responsibleUserId': 'pas-un-uuid'}), throwsA(isA<ValidationFailure>()));
+    });
+
     test('prix 1 000, acomptes 300 + 200, frais 80 : 500 restants, 580 payés, avance comptée une fois', () {
       final f = finances('1501');
       expect(f.agreedPriceMinor, 1000000);

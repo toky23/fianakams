@@ -176,6 +176,7 @@ class LandAcquisitionSummary {
     required this.destinationFarmId,
     required this.destinationFarmName,
     required this.status,
+    required this.responsibleUserId,
     required this.availability,
     required this.announcedSurfaceHa,
     required this.measuredSurfaceHa,
@@ -194,6 +195,7 @@ class LandAcquisitionSummary {
       destinationFarmId: destination?['id'] as String?,
       destinationFarmName: destination?['name'] as String?,
       status: AcquisitionStatus.fromJson(json['status'] as String),
+      responsibleUserId: json['responsibleUserId'] as String?,
       availability: OperationalAvailability.fromJson(json['operationalAvailability'] as String),
       announcedSurfaceHa: json['announcedSurfaceHa'] as String?,
       measuredSurfaceHa: json['measuredSurfaceHa'] as String?,
@@ -214,6 +216,9 @@ class LandAcquisitionSummary {
   final String? destinationFarmId;
   final String? destinationFarmName;
   final AcquisitionStatus status;
+
+  /// Sert uniquement au filtre : jamais affiché, le nom du responsable n'est pas dans la liste.
+  final String? responsibleUserId;
   final OperationalAvailability availability;
   final String? announcedSurfaceHa;
   final String? measuredSurfaceHa;
