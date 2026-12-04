@@ -9,7 +9,7 @@ enum AppMode {
   /// Serveur de développement local (`npm run dev`), données fictives.
   localApi,
 
-  /// Backend AWS réel. Nécessite Cognito, non intégré à l'étape 0.
+  /// Backend réel, derrière une connexion Cognito hébergée (web uniquement pour l'instant).
   remote;
 
   bool get usesFictitiousData => this != AppMode.remote;
@@ -22,27 +22,59 @@ enum AppMode {
 }
 
 class AppConfig {
-  const AppConfig._({required this.mode, required this.apiBaseUrl, required this.configurationError});
+  const AppConfig._({
+    required this.mode,
+    required this.apiBaseUrl,
+    required this.configurationError,
+    this.cognitoHost = '',
+    this.cognitoClientId = '',
+  });
 
-  const AppConfig.local() : mode = AppMode.local, apiBaseUrl = null, configurationError = null;
+  const AppConfig.local()
+    : mode = AppMode.local,
+      apiBaseUrl = null,
+      configurationError = null,
+      cognitoHost = '',
+      cognitoClientId = '';
 
   final AppMode mode;
   final Uri? apiBaseUrl;
+
+  /// Domaine de la connexion hébergée Cognito, sans schéma. Vide hors mode connecté.
+  final String cognitoHost;
+
+  /// Identifiant du client public Cognito (sans secret). Vide hors mode connecté.
+  final String cognitoClientId;
 
   /// Message en français si la configuration de build est invalide.
   final String? configurationError;
 
   bool get isValid => configurationError == null;
 
+  bool get hasCognito => mode == AppMode.remote && cognitoHost.isNotEmpty && cognitoClientId.isNotEmpty;
+
   static const defaultLocalApiUrl = 'http://localhost:3000';
+
+  static final _hostPattern = RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$');
+  static final _clientIdPattern = RegExp(r'^[A-Za-z0-9]{1,128}$');
 
   factory AppConfig.fromEnvironment() => AppConfig.resolve(
     rawMode: const String.fromEnvironment('FIANAKAMS_MODE'),
     rawApiBaseUrl: const String.fromEnvironment('FIANAKAMS_API_BASE_URL'),
+    rawCognitoHost: const String.fromEnvironment('FIANAKAMS_COGNITO_HOST'),
+    rawCognitoClientId: const String.fromEnvironment('FIANAKAMS_COGNITO_CLIENT_ID'),
     isRelease: kReleaseMode,
   );
 
-  factory AppConfig.resolve({required String rawMode, required String rawApiBaseUrl, required bool isRelease}) {
+  /// Les valeurs Cognito ne sont retenues qu'en mode connecté : les modes de démonstration
+  /// n'ouvrent jamais de session, même si un build les reçoit par erreur.
+  factory AppConfig.resolve({
+    required String rawMode,
+    required String rawApiBaseUrl,
+    required bool isRelease,
+    String rawCognitoHost = '',
+    String rawCognitoClientId = '',
+  }) {
     AppConfig invalid(AppMode mode, String message) =>
         AppConfig._(mode: mode, apiBaseUrl: null, configurationError: message);
 
@@ -83,7 +115,28 @@ class AppConfig {
     if (mode == AppMode.localApi && url.scheme != 'http' && url.scheme != 'https') {
       return invalid(mode, 'URL d’API locale invalide.');
     }
-    return AppConfig._(mode: mode, apiBaseUrl: url, configurationError: null);
+    if (mode == AppMode.localApi) {
+      return AppConfig._(mode: mode, apiBaseUrl: url, configurationError: null);
+    }
+
+    final cognitoHost = rawCognitoHost.trim().toLowerCase().replaceFirst(RegExp(r'^https://'), '').replaceAll('/', '');
+    final cognitoClientId = rawCognitoClientId.trim();
+    if (cognitoHost.isEmpty != cognitoClientId.isEmpty) {
+      return invalid(mode, 'FIANAKAMS_COGNITO_HOST et FIANAKAMS_COGNITO_CLIENT_ID doivent être fournis ensemble.');
+    }
+    if (cognitoHost.isNotEmpty && !_hostPattern.hasMatch(cognitoHost)) {
+      return invalid(mode, 'FIANAKAMS_COGNITO_HOST doit être un nom de domaine (ex. connexion.exemple.org).');
+    }
+    if (cognitoClientId.isNotEmpty && !_clientIdPattern.hasMatch(cognitoClientId)) {
+      return invalid(mode, 'FIANAKAMS_COGNITO_CLIENT_ID invalide.');
+    }
+    return AppConfig._(
+      mode: mode,
+      apiBaseUrl: url,
+      configurationError: null,
+      cognitoHost: cognitoHost,
+      cognitoClientId: cognitoClientId,
+    );
   }
 }
 

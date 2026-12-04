@@ -79,9 +79,61 @@ Modes (`--dart-define=FIANAKAMS_MODE=…`) :
 
 - `local` : données fictives embarquées, aucun appel réseau (`LocalBackend`, portage Dart des routes de lecture du backend) ;
 - `localApi` : serveur de développement (`npm run dev`), URL par défaut `http://localhost:3000`, modifiable par `FIANAKAMS_API_BASE_URL` ;
-- `remote` : backend AWS réel — affiche « Connexion pas encore disponible » tant que Cognito n’est pas intégré.
+- `remote` : API dédiée réelle. Sur le web, avec `FIANAKAMS_COGNITO_HOST` et `FIANAKAMS_COGNITO_CLIENT_ID`, la connexion hébergée Cognito est ouverte (voir ci-dessous). Sans ces deux valeurs, ou sur Android et iOS, l’écran « Connexion pas encore disponible » reste affiché.
 
 Un build release sans `FIANAKAMS_MODE` explicite est refusé.
+
+### Mode connecté (web)
+
+Commande de build. Les valeurs entre chevrons sont à fournir au moment du build ; aucune n’est versionnée :
+
+```sh
+cd apps/fianakams
+flutter build web --release \
+  --dart-define=FIANAKAMS_MODE=remote \
+  --dart-define=FIANAKAMS_API_BASE_URL=https://<domaine-de-l-api-dediee> \
+  --dart-define=FIANAKAMS_COGNITO_HOST=<domaine-de-connexion-cognito> \
+  --dart-define=FIANAKAMS_COGNITO_CLIENT_ID=<identifiant-du-client-public>
+```
+
+| dart-define                   | Contenu                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| `FIANAKAMS_MODE`              | `remote`                                                                          |
+| `FIANAKAMS_API_BASE_URL`      | URL `https://` complète de l’API dédiée                                           |
+| `FIANAKAMS_COGNITO_HOST`      | domaine de la connexion hébergée, sans chemin (`https://` et `/` final retirés)   |
+| `FIANAKAMS_COGNITO_CLIENT_ID` | client **public** sans secret ; aucun secret n’est attendu ni accepté par le code |
+
+Les deux valeurs Cognito vont ensemble : une seule fournie rend la configuration invalide. Elles sont ignorées dans les modes `local` et `local-api`, qui n’ouvrent jamais de session.
+
+Fonctionnement :
+
+- « Se connecter » redirige vers `/oauth2/authorize` en Authorization Code avec PKCE `S256` (`scope` : `openid email profile`). Le vérificateur et le `state` de la tentative sont gardés dans le `sessionStorage` de l’onglet, puis consommés au retour, même en cas d’échec : un retour rejoué, sans tentative ou avec un `state` différent est rejeté sans échange de code. Un refus de Cognito affiche un message fixe, sans reprendre `error_description`.
+- Retour sur `<origine>/auth/callback`, déconnexion vers `/logout` avec `logout_uri=<origine>/`. Ces adresses doivent déjà figurer dans les listes autorisées du client Cognito (c’est le cas pour le site publié) ; ce build n’en ajoute aucune.
+- Le jeton d’accès reste en mémoire et n’est envoyé (`Authorization: Bearer`) qu’à l’origine de `FIANAKAMS_API_BASE_URL`. Seul le jeton de renouvellement est conservé, dans le `sessionStorage` de l’onglet ; il est oublié à la déconnexion ou si Cognito le refuse. L’en-tête de démonstration `X-Fianakams-Local-User` n’est jamais envoyé en mode connecté.
+- Aucune inscription libre : l’écran renvoie au courriel d’invitation.
+- Les adresses n’ont plus de `#` (`/auth/callback`, `/finances`…). L’hébergement doit renvoyer `index.html` pour tout chemin inconnu (mode application monopage), comme le fait déjà le site publié. Si une politique de sécurité de contenu est appliquée, `connect-src` doit autoriser le domaine Cognito (échange de jeton depuis le navigateur) et celui de l’API.
+
+### Écarts avec le site publié (à lire avant tout déploiement de `main`)
+
+Le build de `main` ouvre la connexion, appelle l’API dédiée avec la session et se déconnecte, mais **il ne peut pas remplacer le site publié tel quel** : la source publiée contient des fonctions métier absentes de `main`. Les déployer à la place ferait perdre le parcours actuel.
+
+Incompatibilités de lecture, relevées dans la source publiée et non vérifiées contre l’API réelle (aucun compte utilisé) :
+
+- **Rôles de ferme** : la version publiée lit `admin`, `manager` et `employee` (anciennes valeurs `worker` et `viewer` converties côté serveur). `main` ne connaît que `manager`, `worker` et `viewer` et rejette `admin` et `employee` : la liste des fermes, et donc la plupart des écrans, échoueraient.
+- **Activités et types de site** : la version publiée accepte `construction`, `lodging`, `rental`, `event`, `catering`, `leisure` et un `siteType` ; `main` rejette toute activité autre que `crops`, `poultry` et `pigs`.
+- **Tâches sans activité** : acceptées par la version publiée, refusées par `main`.
+
+Fonctions présentes sur le site, absentes de `main` :
+
+- **Immobilier & accueil** (`/immobilier`) : chantiers et événements de site, profil « Cuisinière maison d’hôtes ».
+- **Tâches** : planning, création (récurrence, modèles de tâches), détail, réassignation, replanification, démarrage, compte rendu, validation, correction, annulation ; tâches d’alimentation et leurs modèles ; signalement des soucis.
+- **Exploitation** : détail et historique des parcelles et des lots, traçabilité, fiches animal et plantation.
+- **Sites / fermes** : équipe du site, stocks, personnel, carte des terrains et actions sur les terrains.
+- **Finances** : paie (globale et par travailleur), synthèse financière, documents financiers et leurs étapes.
+- **Acquisitions foncières** : création et modification de dossiers (permission `acquisition.manage`) ; filtre « Mes dossiers » en mode connecté (le site lit l’identifiant du compte dans `/v1/me/organizations`, champ absent du contrat de `main`).
+- **Entreprise** (Paramètres) : membres, invitations, journal d’audit, création d’entreprise, réglages, activation des membres, choix entre plusieurs entreprises.
+- **Notifications** : marquage comme lue. **Assistant** : réponses locales.
+- **Écritures** : commandes idempotentes (`Idempotency-Key`, `If-Match`) et file de synchronisation hors ligne ; `main` ne fait que lire.
 
 ## Intégration continue
 
@@ -89,7 +141,7 @@ Un build release sans `FIANAKAMS_MODE` explicite est refusé.
 
 ## Limites réelles
 
-- **Aucun service AWS déployé** ; Cognito, DynamoDB et le stockage des pièces ne sont pas raccordés. Le mode `remote` est un écran d’attente.
+- **Aucun service AWS déployé depuis ce dépôt** ; DynamoDB et le stockage des pièces ne sont pas raccordés. La connexion Cognito du mode `remote` n’existe que sur le web et n’a été éprouvée qu’avec des doublures (aucun compte réel) ; le jeton de renouvellement n’est pas révoqué à la déconnexion (seule la session hébergée est fermée) et la page d’origine d’un lien profond n’est pas conservée après connexion.
 - **Écriture non implémentée** : le socle ne fait que lire. La gestion réelle des acquisitions et des finances (saisie, règlements, validations) sera raccordée après les droits multi-fermes et le moteur financier.
 - **Comptes de trésorerie** : lus uniquement en mode local, pas encore exposés par l’API.
 - **Météo** : aucun fournisseur réel choisi ; seules les prévisions de démonstration et les états d’erreur simulés existent. Les suggestions ne déclenchent aucune replanification.
