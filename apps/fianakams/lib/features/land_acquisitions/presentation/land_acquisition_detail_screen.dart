@@ -41,6 +41,42 @@ class LandAcquisitionDetailScreen extends ConsumerWidget {
   }
 }
 
+const _activeNoticeSuffix =
+    'Démarches, paiement du vendeur et disponibilité sont suivis séparément : '
+    'un vendeur intégralement payé ne signifie ni titre obtenu ni dossier clôturé.';
+
+/// Message de statut de la fiche, déduit uniquement du statut actuel du dossier (`summary.status`).
+///
+/// `closureReason` peut être conservé après une réouverture : il ne prouve donc jamais, seul,
+/// que le dossier est clôturé. Ni le paiement, ni les démarches, ni la disponibilité n'interviennent.
+@visibleForTesting
+String acquisitionStatusNotice(LandAcquisitionDetail detail) {
+  final raw = detail.closureReason?.trim();
+  final reason = (raw == null || raw.isEmpty) ? null : raw;
+  return switch (detail.summary.status) {
+    AcquisitionStatus.closed =>
+      reason == null
+          ? 'Dossier clôturé. Aucun motif de clôture n’est disponible.'
+          : 'Dossier clôturé explicitement : $reason',
+    AcquisitionStatus.suspended =>
+      reason == null
+          ? 'Dossier suspendu. Aucun motif n’est disponible.'
+          : 'Dossier suspendu. Motif enregistré : $reason',
+    AcquisitionStatus.abandoned =>
+      reason == null
+          ? 'Dossier abandonné. Aucun motif n’est disponible.'
+          : 'Dossier abandonné. Motif enregistré : $reason',
+    AcquisitionStatus.prospection ||
+    AcquisitionStatus.study ||
+    AcquisitionStatus.acquisition ||
+    AcquisitionStatus.procedures =>
+      reason == null
+          ? 'Dossier non clôturé (actif). $_activeNoticeSuffix'
+          : 'Dossier actif, rouvert. Motif d’une clôture antérieure conservé à titre d’historique : $reason. '
+                '$_activeNoticeSuffix',
+  };
+}
+
 class _DetailBody extends ConsumerWidget {
   const _DetailBody({required this.detail});
   final LandAcquisitionDetail detail;
@@ -62,13 +98,7 @@ class _DetailBody extends ConsumerWidget {
         const SizedBox(height: FkSpacing.md),
         AcquisitionAxes(summary: summary, seller: finances?.value?.seller, sellerError: finances?.hasError ?? false),
         const SizedBox(height: FkSpacing.sm + 4),
-        AcquisitionNotice(
-          icon: Icons.call_split,
-          text: detail.closureReason == null
-              ? 'Dossier non clôturé. Démarches, paiement du vendeur et disponibilité sont suivis séparément : '
-                    'un vendeur intégralement payé ne signifie ni titre obtenu ni dossier clôturé.'
-              : 'Dossier clôturé explicitement : ${detail.closureReason}',
-        ),
+        AcquisitionNotice(icon: Icons.call_split, text: acquisitionStatusNotice(detail)),
         const SizedBox(height: FkSpacing.md),
         LayoutBuilder(
           builder: (context, constraints) {
