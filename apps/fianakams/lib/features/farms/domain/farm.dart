@@ -2,19 +2,85 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/domain/decimal.dart';
 
+/// Activité d'un site. Les trois premières valeurs sont les activités agricoles historiques ;
+/// les six suivantes (`construction` à `leisure`) décrivent d'autres activités du site.
+///
+/// Une valeur reconnue n'accorde ni droit, ni accès à un domaine, ni comportement métier : c'est
+/// un libellé de lecture. [unknown] représente un texte non reconnu ; il n'est jamais agricole.
 enum Activity {
   crops('Cultures'),
   poultry('Poules pondeuses'),
-  pigs('Porcs');
+  pigs('Porcs'),
+  construction('Construction'),
+  lodging('Hébergement'),
+  rental('Location'),
+  event('Séminaires et événements'),
+  catering('Restauration'),
+  leisure('Activités de loisir'),
+  unknown('Activité non reconnue');
 
   const Activity(this.label);
   final String label;
 
+  /// Activités agricoles historiques seulement ; [unknown] et les autres activités n'en font pas partie.
+  bool get isAgricultural => this == crops || this == poultry || this == pigs;
+
+  /// Lecture stricte, inchangée : seules les trois activités historiques sont acceptées,
+  /// toute autre valeur lève une [FormatException]. Utilisée par les tâches et la météo,
+  /// dont le contrat n'admet pas d'autres activités.
   static Activity fromJson(String value) => switch (value) {
     'crops' => Activity.crops,
     'poultry' => Activity.poultry,
     'pigs' => Activity.pigs,
     _ => throw FormatException('Activité inconnue : $value'),
+  };
+
+  /// Lecture tolérante des fiches et listes de sites : les neuf activités connues (trois
+  /// historiques, six autres), et tout autre texte devient [unknown] (jamais une activité
+  /// agricole) au lieu de faire échouer le site.
+  static Activity fromJsonOrUnknown(String value) => switch (value) {
+    'construction' => Activity.construction,
+    'lodging' => Activity.lodging,
+    'rental' => Activity.rental,
+    'event' => Activity.event,
+    'catering' => Activity.catering,
+    'leisure' => Activity.leisure,
+    'crops' || 'poultry' || 'pigs' => fromJson(value),
+    _ => Activity.unknown,
+  };
+
+  /// Lit une liste d'activités sans doublon, dans l'ordre reçu ; les textes inconnus sont
+  /// regroupés en une seule [unknown]. Une valeur qui n'est pas un texte reste une erreur de format.
+  static List<Activity> listFromJson(List<dynamic> values) {
+    final activities = <Activity>[];
+    for (final value in values.cast<String>()) {
+      final activity = fromJsonOrUnknown(value);
+      if (!activities.contains(activity)) activities.add(activity);
+    }
+    return List.unmodifiable(activities);
+  }
+}
+
+/// Nature d'un site, absente des réponses historiques (alors `null`, jamais « agricole » par défaut).
+/// Aucun type n'implique un droit, un accès à un domaine ou un comportement métier.
+enum SiteType {
+  agricultural('Ferme agricole'),
+  lodging('Hébergement'),
+  residential('Immobilier résidentiel'),
+  mixed('Site mixte'),
+  unknown('Type de site non reconnu');
+
+  const SiteType(this.label);
+  final String label;
+
+  /// Absent ou `null` : pas de type ; texte inconnu : [unknown] ; jamais [agricultural] par défaut.
+  static SiteType? fromJsonOrNull(String? value) => switch (value) {
+    null => null,
+    'agricultural' => SiteType.agricultural,
+    'lodging' => SiteType.lodging,
+    'residential' => SiteType.residential,
+    'mixed' => SiteType.mixed,
+    _ => SiteType.unknown,
   };
 }
 
@@ -105,27 +171,34 @@ class Farm {
     required this.timezone,
     required this.activities,
     required this.isFictitious,
+    this.siteType,
   });
 
   factory Farm.fromJson(Map<String, dynamic> json) => Farm(
     id: json['id'] as String,
     organizationId: json['organizationId'] as String,
+    siteType: SiteType.fromJsonOrNull(json['siteType'] as String?),
     name: json['name'] as String,
     region: json['region'] as String,
     commune: json['commune'] as String,
     location: json['location'] == null ? null : GeoPoint.fromJson(json['location'] as Map<String, dynamic>),
     timezone: json['timezone'] as String,
-    activities: (json['activities'] as List).cast<String>().map(Activity.fromJson).toList(growable: false),
+    activities: Activity.listFromJson(json['activities'] as List),
     isFictitious: json['isFictitious'] as bool,
   );
 
   final String id;
   final String organizationId;
+
+  /// Nature du site, `null` pour une réponse historique qui n'en porte pas.
+  final SiteType? siteType;
   final String name;
   final String region;
   final String commune;
   final GeoPoint? location;
   final String timezone;
+
+  /// Peut être vide ou ne contenir aucune activité agricole (site d'hébergement, par exemple).
   final List<Activity> activities;
   final bool isFictitious;
 }
