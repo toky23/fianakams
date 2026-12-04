@@ -216,6 +216,53 @@ void main() {
     expect(find.text('Sans prix convenu'), findsOneWidget);
   });
 
+  testWidgets('acquisitions : filtre d’échéance combiné aux filtres de destination et d’état', (tester) async {
+    await pumpApp(tester, size: desktop);
+    await goTo(tester, 'Acquisitions foncières');
+    const prospection = 'Parcelle en prospection, destination à définir (démo)';
+    const neighbour = 'Terrain voisin Hautes Terres (démo)';
+    const rice = 'Rizière éloignée Côte Est (démo)';
+    Finder due(String key) => find.byKey(Key('acquisition-due-filter-$key'));
+
+    // Au 2 novembre 2026, chaque dossier démo a une étape ouverte échue.
+    await tester.tap(due('overdue'));
+    await tester.pumpAndSettle();
+    for (final name in [neighbour, rice, prospection]) {
+      expect(find.text(name), findsOneWidget);
+    }
+
+    await tester.tap(due('withDueDate'));
+    await tester.pumpAndSettle();
+    for (final name in [neighbour, rice, prospection]) {
+      expect(find.text(name), findsOneWidget);
+    }
+
+    await tester.tap(due('withoutDueDate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucun dossier foncier'), findsOneWidget);
+    for (final name in [neighbour, rice, prospection]) {
+      expect(find.text(name), findsNothing);
+    }
+
+    // Les filtres existants restent actifs avec l'échéance.
+    await tester.tap(due('withDueDate'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Ferme non définie'));
+    await tester.pumpAndSettle();
+    expect(find.text(prospection), findsOneWidget);
+    expect(find.text(neighbour), findsNothing);
+    expect(find.text(rice), findsNothing);
+
+    await tester.tap(due('withoutDueDate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucun dossier foncier'), findsOneWidget);
+
+    await tester.tap(due('all'));
+    await tester.pumpAndSettle();
+    expect(find.text(prospection), findsOneWidget);
+    expect(find.text(neighbour), findsNothing);
+  });
+
   testWidgets('un dossier payé reste ouvert, avec son blocage et sa synthèse', (tester) async {
     await pumpApp(tester, size: desktop);
     await goTo(tester, 'Acquisitions foncières');
