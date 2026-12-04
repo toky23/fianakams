@@ -18,20 +18,45 @@ enum Activity {
   };
 }
 
+/// Rôle local à une ferme, tel que renvoyé par l'API : anciennes valeurs
+/// (`manager`, `worker`, `viewer`) et valeurs actuelles (`admin`, `manager`,
+/// `employee`) restent distinctes. Aucune valeur n'est rapprochée d'une autre ;
+/// l'affichage d'un rôle ne donne aucun droit. Seul `manager` ouvre la garde
+/// existante `MyFarm.isManager` ; `unknown` n'accorde aucune capacité.
 enum FarmRole {
+  admin('Administrateur'),
   manager('Responsable'),
+  employee('Employé'),
   worker('Équipe'),
-  viewer('Lecture');
+  viewer('Lecture'),
+  unknown('Rôle non reconnu');
 
   const FarmRole(this.label);
   final String label;
 
+  /// Lit un rôle de façon stricte : une valeur inconnue lève une [FormatException].
   static FarmRole fromJson(String value) => switch (value) {
+    'admin' => FarmRole.admin,
     'manager' => FarmRole.manager,
+    'employee' => FarmRole.employee,
     'worker' => FarmRole.worker,
     'viewer' => FarmRole.viewer,
     _ => throw FormatException('Rôle de ferme inconnu : $value'),
   };
+
+  /// Lit une liste de rôles sans qu'une valeur inconnue fasse échouer l'ensemble :
+  /// elle devient [FarmRole.unknown] (sans capacité), affichée une seule fois.
+  static List<FarmRole> listFromJson(List<dynamic> values) {
+    final roles = <FarmRole>[];
+    for (final value in values.cast<String>()) {
+      final role = switch (value) {
+        'admin' || 'manager' || 'employee' || 'worker' || 'viewer' => fromJson(value),
+        _ => FarmRole.unknown,
+      };
+      if (!roles.contains(role)) roles.add(role);
+    }
+    return List.unmodifiable(roles);
+  }
 }
 
 enum FinanceAccess {
@@ -114,7 +139,7 @@ class MyFarm {
     final access = json['access'] as Map<String, dynamic>;
     return MyFarm(
       farm: Farm.fromJson(json['farm'] as Map<String, dynamic>),
-      roles: (access['roles'] as List).cast<String>().map(FarmRole.fromJson).toList(growable: false),
+      roles: FarmRole.listFromJson(access['roles'] as List),
       financeAccess: FinanceAccess.fromJson(access['financeAccess'] as String),
       viaOrganization: access['viaOrganization'] as bool,
     );
@@ -127,6 +152,7 @@ class MyFarm {
   /// Accès hérité d'une permission d'entreprise plutôt que d'une affectation.
   final bool viaOrganization;
 
+  /// Garde historique inchangée : ni `admin`, ni `employee`, ni un rôle inconnu n'y équivaut.
   bool get isManager => roles.contains(FarmRole.manager);
 }
 
@@ -198,7 +224,7 @@ class FarmMember {
   factory FarmMember.fromJson(Map<String, dynamic> json) => FarmMember(
     userId: json['userId'] as String,
     displayName: json['displayName'] as String,
-    farmRoles: (json['farmRoles'] as List).cast<String>().map(FarmRole.fromJson).toList(growable: false),
+    farmRoles: FarmRole.listFromJson(json['farmRoles'] as List),
     financeAccess: FinanceAccess.fromJson(json['financeAccess'] as String),
   );
 
