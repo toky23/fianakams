@@ -17,7 +17,7 @@ import 'acquisition_views.dart';
 
 const _noDestination = 'none';
 
-/// Dossiers d'acquisition foncière visibles, filtrables par destination et état.
+/// Dossiers d'acquisition foncière visibles, filtrables par destination, état et échéance.
 class LandAcquisitionsScreen extends ConsumerStatefulWidget {
   const LandAcquisitionsScreen({super.key});
 
@@ -27,6 +27,9 @@ class LandAcquisitionsScreen extends ConsumerStatefulWidget {
 
 class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen> {
   AcquisitionFilter _filter = const AcquisitionFilter();
+
+  /// Filtre d'échéance local, indépendant des filtres de destination et d'état.
+  AcquisitionDueFilter? _due;
 
   @override
   Widget build(BuildContext context) {
@@ -56,22 +59,49 @@ class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen>
                     ])
                       ChoiceChip(
                         label: Text(label),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         selected: _filter.destination == value,
                         onSelected: (_) =>
                             setState(() => _filter = AcquisitionFilter(destination: value, status: _filter.status)),
                       ),
                   ],
                 ),
-                const SizedBox(height: FkSpacing.md),
-                DropdownMenu<AcquisitionStatus?>(
-                  key: const Key('acquisition-status-filter'),
-                  label: const Text('État'),
-                  initialSelection: _filter.status,
-                  onSelected: (value) =>
-                      setState(() => _filter = AcquisitionFilter(destination: _filter.destination, status: value)),
-                  dropdownMenuEntries: [
-                    const DropdownMenuEntry(value: null, label: 'Tous'),
-                    for (final s in AcquisitionStatus.values) DropdownMenuEntry(value: s, label: s.label),
+                const SizedBox(height: FkSpacing.sm),
+                // Panneau de filtres compact (puces à hauteur réduite, état et échéance sur la même ligne
+                // quand la largeur le permet) : la liste, ou son état vide, reste visible dès l'ouverture.
+                Wrap(
+                  spacing: FkSpacing.sm,
+                  runSpacing: FkSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DropdownMenu<AcquisitionStatus?>(
+                      key: const Key('acquisition-status-filter'),
+                      label: const Text('État'),
+                      initialSelection: _filter.status,
+                      onSelected: (value) =>
+                          setState(() => _filter = AcquisitionFilter(destination: _filter.destination, status: value)),
+                      dropdownMenuEntries: [
+                        const DropdownMenuEntry(value: null, label: 'Tous'),
+                        for (final s in AcquisitionStatus.values) DropdownMenuEntry(value: s, label: s.label),
+                      ],
+                    ),
+                    Text('Échéance', style: Theme.of(context).textTheme.labelLarge),
+                    for (final (value, label) in [
+                      (null, 'Toutes'),
+                      for (final due in AcquisitionDueFilter.values) (due, due.label),
+                    ])
+                      ChoiceChip(
+                        key: Key('acquisition-due-filter-${value?.name ?? 'all'}'),
+                        label: Text(label),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        showCheckmark: false,
+                        selected: _due == value,
+                        onSelected: (_) => setState(() => _due = value),
+                      ),
                   ],
                 ),
               ],
@@ -79,7 +109,7 @@ class _LandAcquisitionsScreenState extends ConsumerState<LandAcquisitionsScreen>
           ),
           const SizedBox(height: FkSpacing.md),
           AsyncValueView(
-            value: ref.watch(provider),
+            value: ref.watch(provider).whenData((items) => AcquisitionDueFilter.apply(items, _due)),
             onRetry: () => retryFromOrganization(ref, provider),
             isEmpty: (list) => list.isEmpty,
             empty: const EmptyView(

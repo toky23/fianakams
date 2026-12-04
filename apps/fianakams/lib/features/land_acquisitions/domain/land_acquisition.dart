@@ -223,6 +223,30 @@ class LandAcquisitionSummary {
   final SellerPayment? sellerPayment;
 }
 
+/// Filtre d'échéance appliqué à la liste, à partir de l'avancement déjà fourni
+/// (`overdueSteps`, `nextDueDate`) : aucune donnée supplémentaire n'est requise.
+///
+/// Les dates portent sur les étapes encore ouvertes ; « en retard » est donc un sous-ensemble
+/// de « avec échéance ».
+enum AcquisitionDueFilter {
+  overdue('En retard'),
+  withDueDate('Avec échéance'),
+  withoutDueDate('Sans échéance');
+
+  const AcquisitionDueFilter(this.label);
+  final String label;
+
+  bool matches(LandAcquisitionSummary item) => switch (this) {
+    overdue => item.progress.overdueSteps > 0,
+    withDueDate => item.progress.nextDueDate != null,
+    withoutDueDate => item.progress.nextDueDate == null,
+  };
+
+  /// `null` : aucun filtre d'échéance.
+  static List<LandAcquisitionSummary> apply(List<LandAcquisitionSummary> items, AcquisitionDueFilter? filter) =>
+      filter == null ? items : items.where(filter.matches).toList();
+}
+
 @immutable
 class AcquisitionStep {
   const AcquisitionStep({
