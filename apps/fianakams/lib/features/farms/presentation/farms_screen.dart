@@ -69,6 +69,8 @@ class _FarmCard extends ConsumerWidget {
             runSpacing: FkSpacing.sm,
             children: [
               FkStatusBadge(label: farmAccessLabel(farm), tone: FkTone.success, icon: Icons.badge_outlined),
+              if (f.siteType case final siteType?)
+                FkStatusBadge(label: siteType.label, tone: FkTone.neutral, icon: Icons.domain_outlined),
               for (final activity in f.activities)
                 FkStatusBadge(label: activity.label, tone: FkTone.neutral, icon: Icons.spa_outlined),
               FkStatusBadge(
