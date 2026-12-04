@@ -37,4 +37,59 @@ void main() {
     expect(config.isValid, isFalse);
     expect(config.configurationError, contains('inconnu'));
   });
+
+  group('connexion Cognito', () {
+    AppConfig cognito(String mode, {String host = '', String clientId = ''}) => AppConfig.resolve(
+      rawMode: mode,
+      rawApiBaseUrl: mode == 'local' ? '' : 'https://api.exemple.invalid',
+      rawCognitoHost: host,
+      rawCognitoClientId: clientId,
+      isRelease: true,
+    );
+
+    test('sans valeurs, le mode connecté reste valide mais fermé', () {
+      final config = cognito('remote');
+      expect(config.isValid, isTrue);
+      expect(config.hasCognito, isFalse);
+    });
+
+    test('hôte et client sont retenus en mode connecté, schéma et barres retirés', () {
+      final config = cognito('remote', host: ' https://Connexion.Exemple.invalid/ ', clientId: ' clientfictif123 ');
+      expect(config.isValid, isTrue);
+      expect(config.hasCognito, isTrue);
+      expect(config.cognitoHost, 'connexion.exemple.invalid');
+      expect(config.cognitoClientId, 'clientfictif123');
+    });
+
+    test('hôte et client doivent être fournis ensemble', () {
+      expect(cognito('remote', host: 'connexion.exemple.invalid').configurationError, contains('ensemble'));
+      expect(cognito('remote', clientId: 'clientfictif123').configurationError, contains('ensemble'));
+    });
+
+    test('un hôte ou un client malformé est refusé', () {
+      for (final host in [
+        'connexion',
+        'connexion.exemple.invalid:8443',
+        'connexion.exemple.invalid?x=1',
+        'a b.invalid',
+      ]) {
+        expect(
+          cognito('remote', host: host, clientId: 'clientfictif123').isValid,
+          isFalse,
+          reason: host,
+        );
+      }
+      expect(cognito('remote', host: 'connexion.exemple.invalid', clientId: 'client&secret=1').isValid, isFalse);
+    });
+
+    test('les modes de démonstration ignorent toute valeur Cognito', () {
+      for (final mode in ['local', 'local-api']) {
+        final config = cognito(mode, host: 'connexion.exemple.invalid', clientId: 'clientfictif123');
+        expect(config.isValid, isTrue, reason: mode);
+        expect(config.hasCognito, isFalse, reason: mode);
+        expect(config.cognitoHost, isEmpty, reason: mode);
+        expect(config.cognitoClientId, isEmpty, reason: mode);
+      }
+    });
+  });
 }

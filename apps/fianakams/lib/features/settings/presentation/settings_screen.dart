@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/page_scaffold.dart';
 import '../../../app/theme.dart';
+import '../../../core/auth/auth_session.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/local/demo_identity.dart';
 import '../../../core/local/fixture_data.dart';
@@ -36,6 +37,13 @@ class SettingsScreen extends ConsumerWidget {
                   leading: const FkIconBadge(icon: Icons.link, color: FkColors.info),
                   title: const Text('API'),
                   subtitle: Text(config.apiBaseUrl.toString()),
+                ),
+              if (ref.watch(webSignInAvailableProvider))
+                ListTile(
+                  key: const Key('sign-out'),
+                  leading: const FkIconBadge(icon: Icons.logout, color: FkColors.forest),
+                  title: const Text('Se déconnecter'),
+                  onTap: () => ref.read(authControllerProvider.notifier).signOut(),
                 ),
             ],
           ),

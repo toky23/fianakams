@@ -16,8 +16,13 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # Stratégie d'URL sans « # », nécessaire au retour de connexion sur /auth/callback.
+  flutter_web_plugins:
+    sdk: flutter
 
   cupertino_icons: ^1.0.9
+  # crypto (SHA-256 du défi PKCE) et web (sessionStorage) étaient déjà résolus en transitif.
+  crypto: ^3.0.6
   dio: ^5.11.1
   # drift et drift_dev doivent rester alignés sur la même version mineure.
   drift: ">=2.34.4 <2.35.0"
@@ -25,6 +30,7 @@ dependencies:
   flutter_riverpod: ^3.3.2
   go_router: ^17.5.0
   intl: ^0.20.2
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:
