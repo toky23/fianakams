@@ -15,6 +15,7 @@ import '../../../core/ui/status_badge.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../data/land_acquisitions_repository.dart';
 import '../domain/land_acquisition.dart';
+import 'acquisition_follow_ups_section.dart';
 import 'acquisition_views.dart';
 
 class LandAcquisitionDetailScreen extends ConsumerWidget {
@@ -88,7 +89,7 @@ class _DetailBody extends ConsumerWidget {
     final sections = [
       _StepsSection(detail: detail),
       _FinanceSection(detail: detail),
-      _FollowUpsSection(detail: detail),
+      AcquisitionFollowUpsSection(detail: detail),
       _PartiesSection(detail: detail),
       _DocumentsSection(detail: detail),
     ];
@@ -322,41 +323,6 @@ class _FinanceSection extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _FollowUpsSection extends StatelessWidget {
-  const _FollowUpsSection({required this.detail});
-  final LandAcquisitionDetail detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final steps = {for (final s in detail.steps) s.id: s.label};
-    return FkSectionCard(
-      title: 'Relances',
-      subtitle: 'Les plus récentes d’abord',
-      child: detail.followUps.isEmpty
-          ? const EmptyView(title: 'Aucune relance')
-          : Column(
-              children: [
-                for (final f in detail.followUps)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const FkIconBadge(icon: Icons.phone_callback_outlined, color: FkColors.info, size: 32),
-                    title: Text(f.action),
-                    subtitle: Text(
-                      [
-                        formatLocalDate(f.date),
-                        ?steps[f.stepId],
-                        if (f.nextFollowUpDate != null) 'prochaine relance ${formatLocalDate(f.nextFollowUpDate!)}',
-                      ].join(' · '),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-              ],
-            ),
     );
   }
 }
