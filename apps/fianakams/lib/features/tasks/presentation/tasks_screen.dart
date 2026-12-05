@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/page_scaffold.dart';
 import '../../../app/theme.dart';
+import '../../../core/domain/local_time.dart';
 import '../../../core/ui/fk_card.dart';
 import '../../../core/ui/state_views.dart';
 import '../../farms/presentation/farm_providers.dart';
 import '../../farms/presentation/farm_selector.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_item.dart';
+import '../domain/task_overdue.dart';
 import 'task_views.dart';
 import 'tasks_providers.dart';
 
@@ -22,6 +24,7 @@ class TasksScreen extends ConsumerStatefulWidget {
 class _TasksScreenState extends ConsumerState<TasksScreen> {
   final _search = TextEditingController();
   Set<TaskStatus> _statuses = {TaskStatus.todo, TaskStatus.inProgress, TaskStatus.submitted};
+  bool _overdueOnly = false;
 
   @override
   void dispose() {
@@ -29,10 +32,11 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     super.dispose();
   }
 
-  List<TaskItem> _filter(List<TaskItem> tasks) {
+  List<TaskItem> _filter(List<TaskItem> tasks, Set<String> overdueIds) {
     final query = _search.text.trim().toLowerCase();
     return tasks
         .where((t) => _statuses.contains(t.status))
+        .where((t) => !_overdueOnly || overdueIds.contains(t.id))
         .where((t) => query.isEmpty || t.title.toLowerCase().contains(query))
         .toList();
   }
@@ -48,6 +52,12 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   Widget build(BuildContext context) {
     final scope = ref.watch(farmScopeProvider).value;
     final farmLabel = scope != null && scope.isAll ? scope.farmName : null;
+    final tasksValue = ref.watch(tasksProvider);
+    final allTasks = tasksValue.value;
+    // Sans périmètre ou sans liste chargée, rien n'est classé en retard.
+    final overdueIds = scope == null || allTasks == null
+        ? const <String>{}
+        : overdueTaskIds(tasks: allTasks, farms: scope.farms.map((f) => f.farm), now: ref.watch(clockProvider)());
     return PageScaffold(
       title: 'Tâches',
       subtitle: 'Travail quotidien de la ferme choisie',
@@ -86,6 +96,14 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                         selectedColor: FkColors.forestSoft,
                         onSelected: (selected) => _toggle(status, selected),
                       ),
+                    FilterChip(
+                      key: const Key('tasks-filter-overdue'),
+                      avatar: const Icon(Icons.alarm, size: 18),
+                      label: const Text('En retard'),
+                      selected: _overdueOnly,
+                      selectedColor: FkColors.forestSoft,
+                      onSelected: (selected) => setState(() => _overdueOnly = selected),
+                    ),
                   ],
                 ),
               ],
@@ -93,7 +111,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
           ),
           const SizedBox(height: FkSpacing.md),
           AsyncValueView(
-            value: ref.watch(tasksProvider).whenData(_filter),
+            value: tasksValue.whenData((tasks) => _filter(tasks, overdueIds)),
             onRetry: () => retryFromOrganization(ref, tasksProvider),
             isEmpty: (list) => list.isEmpty,
             empty: const EmptyView(
@@ -105,9 +123,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               builder: (context, constraints) => constraints.maxWidth >= 640
                   ? FkCard(
                       padding: EdgeInsets.zero,
-                      child: TaskTable(tasks: tasks, farmLabel: farmLabel),
+                      child: TaskTable(tasks: tasks, farmLabel: farmLabel, overdueTaskIds: overdueIds),
                     )
-                  : TaskCardList(tasks: tasks, farmLabel: farmLabel),
+                  : TaskCardList(tasks: tasks, farmLabel: farmLabel, overdueTaskIds: overdueIds),
             ),
           ),
         ],

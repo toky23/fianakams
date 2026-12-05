@@ -56,10 +56,21 @@ class TaskPriorityLabel extends StatelessWidget {
   }
 }
 
+/// Repère « En retard » : libellé et icône accompagnent la teinte, lisible sans la couleur.
+class TaskOverdueBadge extends StatelessWidget {
+  const TaskOverdueBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) => const FkStatusBadge(label: 'En retard', tone: FkTone.danger, icon: Icons.alarm);
+}
+
 /// Tableau des tâches pour les écrans larges.
 class TaskTable extends StatelessWidget {
-  const TaskTable({super.key, required this.tasks, this.farmLabel});
+  const TaskTable({super.key, required this.tasks, this.farmLabel, this.overdueTaskIds = const {}});
   final List<TaskItem> tasks;
+
+  /// Tâches à repérer « En retard » ; vide par défaut (aucun repère).
+  final Set<String> overdueTaskIds;
 
   /// Nom de la ferme de chaque tâche, affiché en vue consolidée.
   final String Function(String farmId)? farmLabel;
@@ -98,7 +109,18 @@ class TaskTable extends StatelessWidget {
               DataCell(Text(task.scheduledTime ?? '—')),
               DataCell(Text(task.estimatedMinutes == null ? '—' : '${task.estimatedMinutes} min')),
               DataCell(TaskPriorityLabel(priority: task.priority)),
-              DataCell(TaskStatusBadge(status: task.status)),
+              DataCell(
+                overdueTaskIds.contains(task.id)
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TaskStatusBadge(status: task.status),
+                          const SizedBox(width: FkSpacing.sm),
+                          TaskOverdueBadge(key: Key('task-overdue-${task.id}')),
+                        ],
+                      )
+                    : TaskStatusBadge(status: task.status),
+              ),
             ],
           ),
       ],
@@ -108,9 +130,12 @@ class TaskTable extends StatelessWidget {
 
 /// Liste de cartes tactiles pour téléphone : pas de tableau réduit.
 class TaskCardList extends StatelessWidget {
-  const TaskCardList({super.key, required this.tasks, this.farmLabel});
+  const TaskCardList({super.key, required this.tasks, this.farmLabel, this.overdueTaskIds = const {}});
   final List<TaskItem> tasks;
   final String Function(String farmId)? farmLabel;
+
+  /// Tâches à repérer « En retard » ; vide par défaut (aucun repère).
+  final Set<String> overdueTaskIds;
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +165,14 @@ class TaskCardList extends StatelessWidget {
                           style: theme.textTheme.bodySmall,
                         ),
                         const SizedBox(height: FkSpacing.sm),
-                        TaskStatusBadge(status: task.status),
+                        Wrap(
+                          spacing: FkSpacing.sm,
+                          runSpacing: FkSpacing.xs,
+                          children: [
+                            TaskStatusBadge(status: task.status),
+                            if (overdueTaskIds.contains(task.id)) TaskOverdueBadge(key: Key('task-overdue-${task.id}')),
+                          ],
+                        ),
                       ],
                     ),
                   ),
