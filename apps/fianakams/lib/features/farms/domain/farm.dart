@@ -26,8 +26,8 @@ enum Activity {
   bool get isAgricultural => this == crops || this == poultry || this == pigs;
 
   /// Lecture stricte, inchangée : seules les trois activités historiques sont acceptées,
-  /// toute autre valeur lève une [FormatException]. Utilisée par les tâches et la météo,
-  /// dont le contrat n'admet pas d'autres activités.
+  /// toute autre valeur lève une [FormatException]. Utilisée par la météo, dont le contrat
+  /// n'admet pas d'autres activités (les tâches ont leur propre lecture à neuf valeurs).
   static Activity fromJson(String value) => switch (value) {
     'crops' => Activity.crops,
     'poultry' => Activity.poultry,

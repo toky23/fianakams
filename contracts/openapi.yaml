@@ -794,6 +794,12 @@ components:
     Activity:
       type: string
       enum: [crops, poultry, pigs]
+    TaskActivity:
+      type: string
+      description: >-
+        Activité d'une tâche : neuf valeurs exactes. Schéma distinct de `Activity` (fermes, météo),
+        qui reste limité aux trois activités agricoles historiques.
+      enum: [crops, poultry, pigs, construction, lodging, rental, event, catering, leisure]
     Farm:
       type: object
       additionalProperties: false
@@ -1041,7 +1047,7 @@ components:
           $ref: '#/components/schemas/Uuid'
         activity:
           oneOf:
-            - $ref: '#/components/schemas/Activity'
+            - $ref: '#/components/schemas/TaskActivity'
             - type: 'null'
         title:
           type: string

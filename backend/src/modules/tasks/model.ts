@@ -1,12 +1,28 @@
 import { z } from 'zod';
 import { LocalDateSchema, UuidSchema } from '../../shared/schemas.js';
-import { ActivitySchema } from '../farms/model.js';
+
+/**
+ * Activités admises sur une tâche : les neuf valeurs exactes lues en production. Schéma distinct de
+ * `ActivitySchema` (fermes, météo), qui reste limité aux trois activités agricoles historiques.
+ */
+export const TaskActivitySchema = z.enum([
+  'crops',
+  'poultry',
+  'pigs',
+  'construction',
+  'lodging',
+  'rental',
+  'event',
+  'catering',
+  'leisure',
+]);
+export type TaskActivity = z.infer<typeof TaskActivitySchema>;
 
 export const TaskSchema = z.strictObject({
   id: UuidSchema,
   organizationId: UuidSchema,
   farmId: UuidSchema,
-  activity: ActivitySchema.nullable(),
+  activity: TaskActivitySchema.nullable(),
   title: z.string().min(1),
   assigneeUserId: UuidSchema,
   localDate: LocalDateSchema,

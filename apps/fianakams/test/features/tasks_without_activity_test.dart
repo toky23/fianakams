@@ -93,11 +93,64 @@ void main() {
       expect(TaskItem.fromJson(_taskJson(activity: 'pigs')).activity, Activity.pigs);
     });
 
-    test('valeurs d’activité invalides restent strictes', () {
-      for (final value in ['lodging', 'futur', '', 'Crops', ' crops']) {
-        expect(() => TaskItem.fromJson(_taskJson(activity: value)), throwsFormatException, reason: value);
+    test('les neuf activités exactes sont lues, chacune distincte', () {
+      const expected = {
+        'crops': Activity.crops,
+        'poultry': Activity.poultry,
+        'pigs': Activity.pigs,
+        'construction': Activity.construction,
+        'lodging': Activity.lodging,
+        'rental': Activity.rental,
+        'event': Activity.event,
+        'catering': Activity.catering,
+        'leisure': Activity.leisure,
+      };
+      expect(expected, hasLength(9));
+      expected.forEach((value, activity) {
+        final task = TaskItem.fromJson(_taskJson(activity: value));
+        expect(task.activity, activity, reason: value);
+        expect(task.activity, isNot(Activity.unknown), reason: value);
+      });
+      expect(expected.values.toSet(), hasLength(9));
+    });
+
+    test('les activités non agricoles ne deviennent jamais agricoles', () {
+      for (final value in ['construction', 'lodging', 'rental', 'event', 'catering', 'leisure']) {
+        expect(TaskItem.fromJson(_taskJson(activity: value)).activity!.isAgricultural, isFalse, reason: value);
       }
-      expect(() => TaskItem.fromJson(_taskJson(activity: 3)), throwsA(isA<TypeError>()));
+    });
+
+    test('texte inconnu ou mal formé : refusé, jamais agricole ni sans activité', () {
+      for (final value in [
+        'futur',
+        '',
+        ' ',
+        'unknown',
+        'Crops',
+        ' crops',
+        'crops ',
+        'LODGING',
+        'Lodging',
+        ' lodging',
+        'leisure\n',
+        'agriculture',
+        'crops,lodging',
+      ]) {
+        expect(() => TaskItem.fromJson(_taskJson(activity: value)), throwsFormatException, reason: '"$value"');
+      }
+    });
+
+    test('valeur non textuelle : refusée', () {
+      for (final value in [
+        3,
+        1.5,
+        true,
+        false,
+        <String>['crops'],
+        <String, dynamic>{'activity': 'crops'},
+      ]) {
+        expect(() => TaskItem.fromJson(_taskJson(activity: value)), throwsA(isA<TypeError>()), reason: '$value');
+      }
     });
 
     test('les autres champs restent stricts avec une activité nulle', () {
@@ -118,12 +171,56 @@ void main() {
       expect(tasks.map((t) => t.activity), [Activity.crops, isNull, Activity.pigs]);
       expect(source.paths, ['/v1/organizations/$_orgId/farms/${_id(100)}/tasks']);
     });
+
+    test('liste mixte : une tâche non agricole ne fait pas échouer la liste', () async {
+      final source = _FakeSource([
+        _taskJson(n: 1, activity: 'crops', title: 'Cultures'),
+        _taskJson(n: 2, activity: 'construction', title: 'Chantier'),
+        _taskJson(n: 3, activity: 'lodging', title: 'Hébergement'),
+        _taskJson(n: 4, activity: null, title: 'Sans activité'),
+        _taskJson(n: 5, activity: 'rental', title: 'Location'),
+        _taskJson(n: 6, activity: 'event', title: 'Événement'),
+        _taskJson(n: 7, activity: 'catering', title: 'Restauration'),
+        _taskJson(n: 8, activity: 'leisure', title: 'Loisir'),
+        _taskJson(n: 9, activity: 'pigs', title: 'Porcs'),
+      ]);
+      final tasks = await TasksRepository(source).listTasks(_orgId, _id(100));
+      expect(tasks.map((t) => t.title), [
+        'Cultures',
+        'Chantier',
+        'Hébergement',
+        'Sans activité',
+        'Location',
+        'Événement',
+        'Restauration',
+        'Loisir',
+        'Porcs',
+      ]);
+      expect(tasks.map((t) => t.activity), [
+        Activity.crops,
+        Activity.construction,
+        Activity.lodging,
+        isNull,
+        Activity.rental,
+        Activity.event,
+        Activity.catering,
+        Activity.leisure,
+        Activity.pigs,
+      ]);
+    });
+
+    test('liste avec une activité inconnue : l’erreur de format reste signalée', () async {
+      final source = _FakeSource([_taskJson(n: 1, activity: 'lodging'), _taskJson(n: 2, activity: 'futur')]);
+      await expectLater(TasksRepository(source).listTasks(_orgId, _id(100)), throwsFormatException);
+    });
   });
 
   group('affichage des tâches sans activité', () {
     final mixed = [
       TaskItem.fromJson(_taskJson(n: 1, activity: 'crops', title: 'Tâche avec activité')),
       TaskItem.fromJson(_taskJson(n: 2, activity: null, title: 'Tâche sans activité', priority: 'high')),
+      TaskItem.fromJson(_taskJson(n: 3, activity: 'construction', title: 'Tâche de construction')),
+      TaskItem.fromJson(_taskJson(n: 4, activity: 'lodging', title: 'Tâche d’hébergement')),
     ];
 
     Future<void> setSize(WidgetTester tester, Size size) async {
@@ -142,6 +239,8 @@ void main() {
       expect(find.text('Tâche avec activité'), findsOneWidget);
       expect(find.text('Tâche sans activité'), findsOneWidget);
       expect(find.text('Haute'), findsOneWidget);
+      expect(find.text('Tâche de construction'), findsOneWidget);
+      expect(find.text('Tâche d’hébergement'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -154,6 +253,8 @@ void main() {
       );
       expect(find.text('Tâche avec activité'), findsOneWidget);
       expect(find.text('Tâche sans activité'), findsOneWidget);
+      expect(find.text('Tâche de construction'), findsOneWidget);
+      expect(find.text('Tâche d’hébergement'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -174,6 +275,8 @@ void main() {
                   _taskJson(n: 1, activity: 'crops', title: 'Tâche avec activité'),
                   _taskJson(n: 2, activity: null, title: 'Tâche sans activité'),
                   _taskJson(n: 3, activity: null, title: 'Tâche sans activité terminée', status: 'done'),
+                  _taskJson(n: 4, activity: 'catering', title: 'Tâche de restauration'),
+                  _taskJson(n: 5, activity: 'leisure', title: 'Tâche de loisir terminée', status: 'done'),
                 ])
                   TaskItem.fromJson(json),
               ],
@@ -187,14 +290,18 @@ void main() {
       expect(find.text('Tâche avec activité'), findsOneWidget);
       expect(find.text('Tâche sans activité'), findsOneWidget);
       expect(find.text('Tâche sans activité terminée'), findsNothing, reason: 'filtre d’état par défaut inchangé');
+      expect(find.text('Tâche de restauration'), findsOneWidget);
+      expect(find.text('Tâche de loisir terminée'), findsNothing);
 
       await tester.tap(find.widgetWithText(FilterChip, 'Terminée'));
       await tester.pumpAndSettle();
       expect(find.text('Tâche sans activité terminée'), findsOneWidget);
+      expect(find.text('Tâche de loisir terminée'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'sans activité');
       await tester.pumpAndSettle();
       expect(find.text('Tâche avec activité'), findsNothing);
+      expect(find.text('Tâche de loisir terminée'), findsNothing);
       expect(find.text('Tâche sans activité'), findsOneWidget);
       expect(find.text('Tâche sans activité terminée'), findsOneWidget);
     });
