@@ -124,7 +124,7 @@ void main() {
       }
     });
 
-    test('tâche et suggestion météo restent strictes sur l’activité', () {
+    test('la suggestion météo reste stricte ; la tâche lit les neuf activités et refuse le reste', () {
       final suggestion = {
         'id': 's',
         'ruleId': _id(9),
@@ -149,8 +149,17 @@ void main() {
         'priority': 'normal',
         'status': 'todo',
       };
-      expect(() => TaskItem.fromJson(task), throwsFormatException);
+      for (final value in ['construction', 'lodging', 'rental', 'event', 'catering', 'leisure']) {
+        expect(
+          () => WeatherSuggestion.fromJson({...suggestion, 'activity': value}),
+          throwsFormatException,
+          reason: 'météo : $value',
+        );
+        expect(TaskItem.fromJson({...task, 'activity': value}).activity, Activity.fromJsonOrUnknown(value));
+      }
+      expect(TaskItem.fromJson(task).activity, Activity.lodging);
       expect(TaskItem.fromJson({...task, 'activity': 'pigs'}).activity, Activity.pigs);
+      expect(() => TaskItem.fromJson({...task, 'activity': 'futur'}), throwsFormatException);
     });
   });
 

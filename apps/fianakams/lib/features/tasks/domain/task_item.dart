@@ -74,13 +74,14 @@ class TaskItem {
 
   /// Le contrat exige la clé `activity` mais autorise `null` (tâche sans activité).
   /// Clé absente : [FormatException] ; `null` : pas d'activité (jamais inventée) ;
-  /// toute valeur texte reste lue strictement par [Activity.fromJson].
+  /// texte : l'une des neuf activités exactes de [_taskActivityFromText], sinon [FormatException] ;
+  /// valeur non textuelle : erreur de type. Aucune valeur n'est ramenée à une activité agricole.
   static Activity? _activityFromJson(Map<String, dynamic> json) {
     if (!json.containsKey('activity')) {
       throw const FormatException("Champ « activity » absent d'une tâche");
     }
     final value = json['activity'];
-    return value == null ? null : Activity.fromJson(value as String);
+    return value == null ? null : _taskActivityFromText(value as String);
   }
 
   final String id;
@@ -115,6 +116,21 @@ class TaskItem {
   bool isOverdueOn(String today) =>
       status.isOpen && isCalendarDate(localDate) && isCalendarDate(today) && localDate.compareTo(today) < 0;
 }
+
+/// Activités admises sur une tâche : les neuf valeurs exactes du contrat (casse et espaces compris).
+/// Tout autre texte, [Activity.unknown] compris, est refusé : une tâche n'a jamais d'activité « inconnue ».
+Activity _taskActivityFromText(String value) => switch (value) {
+  'crops' => Activity.crops,
+  'poultry' => Activity.poultry,
+  'pigs' => Activity.pigs,
+  'construction' => Activity.construction,
+  'lodging' => Activity.lodging,
+  'rental' => Activity.rental,
+  'event' => Activity.event,
+  'catering' => Activity.catering,
+  'leisure' => Activity.leisure,
+  _ => throw FormatException('Activité de tâche inconnue : $value'),
+};
 
 final _datePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
 
