@@ -83,6 +83,8 @@ class TaskTable extends StatelessWidget {
         const DataColumn(label: Text('Tâche')),
         if (farmLabel != null) const DataColumn(label: Text('Ferme')),
         const DataColumn(label: Text('Prévue le')),
+        const DataColumn(label: Text('Heure')),
+        const DataColumn(label: Text('Durée estimée')),
         const DataColumn(label: Text('Priorité')),
         const DataColumn(label: Text('État')),
       ],
@@ -93,6 +95,8 @@ class TaskTable extends StatelessWidget {
               DataCell(Text(task.title, overflow: TextOverflow.ellipsis)),
               if (farmLabel case final label?) DataCell(Text(label(task.farmId))),
               DataCell(Text(formatLocalDate(task.localDate))),
+              DataCell(Text(task.scheduledTime ?? '—')),
+              DataCell(Text(task.estimatedMinutes == null ? '—' : '${task.estimatedMinutes} min')),
               DataCell(TaskPriorityLabel(priority: task.priority)),
               DataCell(TaskStatusBadge(status: task.status)),
             ],
@@ -129,7 +133,10 @@ class TaskCardList extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${farmLabel != null ? '${farmLabel!(task.farmId)} · ' : ''}'
-                          'Prévue le ${formatLocalDate(task.localDate)} · priorité ${task.priority.label.toLowerCase()}',
+                          'Prévue le ${formatLocalDate(task.localDate)}'
+                          '${task.scheduledTime == null ? '' : ' à ${task.scheduledTime}'}'
+                          '${task.estimatedMinutes == null ? '' : ' · durée estimée ${task.estimatedMinutes} min'}'
+                          ' · priorité ${task.priority.label.toLowerCase()}',
                           style: theme.textTheme.bodySmall,
                         ),
                         const SizedBox(height: FkSpacing.sm),
