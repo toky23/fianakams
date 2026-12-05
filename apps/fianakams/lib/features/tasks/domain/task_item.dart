@@ -52,6 +52,8 @@ class TaskItem {
     required this.localDate,
     required this.priority,
     required this.status,
+    this.scheduledTime,
+    this.estimatedMinutes,
   });
 
   factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
@@ -64,6 +66,8 @@ class TaskItem {
     localDate: json['localDate'] as String,
     priority: TaskPriority.fromJson(json['priority'] as String),
     status: TaskStatus.fromJson(json['status'] as String),
+    scheduledTime: parseScheduledTime(json['scheduledTime']),
+    estimatedMinutes: parseEstimatedMinutes(json['estimatedMinutes']),
   );
 
   /// Le contrat exige la clé `activity` mais autorise `null` (tâche sans activité).
@@ -90,4 +94,19 @@ class TaskItem {
   final String localDate;
   final TaskPriority priority;
   final TaskStatus status;
+
+  /// Heure locale du site `HH:MM` (24 h), telle que reçue, sans conversion de fuseau.
+  /// `null` : champ absent, nul ou au format invalide (ignoré, jamais inventé).
+  final String? scheduledTime;
+
+  /// Durée estimée en minutes (1 à 1440). `null` : champ absent, nul ou invalide.
+  final int? estimatedMinutes;
 }
+
+final _clockPattern = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
+
+/// Champ optionnel `scheduledTime` : `HH:MM` strict, sinon `null` sans faire échouer la tâche.
+String? parseScheduledTime(Object? value) => value is String && _clockPattern.hasMatch(value) ? value : null;
+
+/// Champ optionnel `estimatedMinutes` : entier de 1 à 1440, sinon `null` sans faire échouer la tâche.
+int? parseEstimatedMinutes(Object? value) => value is int && value >= 1 && value <= 1440 ? value : null;
