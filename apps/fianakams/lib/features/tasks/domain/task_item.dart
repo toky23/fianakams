@@ -58,7 +58,7 @@ class TaskItem {
     id: json['id'] as String,
     organizationId: json['organizationId'] as String,
     farmId: json['farmId'] as String,
-    activity: Activity.fromJson(json['activity'] as String),
+    activity: _activityFromJson(json),
     title: json['title'] as String,
     assigneeUserId: json['assigneeUserId'] as String,
     localDate: json['localDate'] as String,
@@ -66,10 +66,23 @@ class TaskItem {
     status: TaskStatus.fromJson(json['status'] as String),
   );
 
+  /// Le contrat exige la clé `activity` mais autorise `null` (tâche sans activité).
+  /// Clé absente : [FormatException] ; `null` : pas d'activité (jamais inventée) ;
+  /// toute valeur texte reste lue strictement par [Activity.fromJson].
+  static Activity? _activityFromJson(Map<String, dynamic> json) {
+    if (!json.containsKey('activity')) {
+      throw const FormatException("Champ « activity » absent d'une tâche");
+    }
+    final value = json['activity'];
+    return value == null ? null : Activity.fromJson(value as String);
+  }
+
   final String id;
   final String organizationId;
   final String farmId;
-  final Activity activity;
+
+  /// `null` : tâche sans activité, valeur admise par le contrat.
+  final Activity? activity;
   final String title;
   final String assigneeUserId;
 
