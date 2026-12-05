@@ -1061,6 +1061,10 @@ components:
         status:
           type: string
           enum: [todo, in_progress, submitted, done, cancelled]
+        notes:
+          type: string
+          maxLength: 2000
+          description: Consignes complémentaires de la tâche, en lecture seule. Champ facultatif, absent des anciennes réponses.
     Notification:
       type: object
       additionalProperties: false
