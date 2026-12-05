@@ -54,6 +54,7 @@ class TaskItem {
     required this.status,
     this.scheduledTime,
     this.estimatedMinutes,
+    this.instructions,
   });
 
   factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
@@ -68,6 +69,7 @@ class TaskItem {
     status: TaskStatus.fromJson(json['status'] as String),
     scheduledTime: parseScheduledTime(json['scheduledTime']),
     estimatedMinutes: parseEstimatedMinutes(json['estimatedMinutes']),
+    instructions: parseInstructions(json['instructions']),
   );
 
   /// Le contrat exige la clé `activity` mais autorise `null` (tâche sans activité).
@@ -102,6 +104,10 @@ class TaskItem {
   /// Durée estimée en minutes (1 à 1440). `null` : champ absent, nul ou invalide.
   final int? estimatedMinutes;
 
+  /// Consignes en lecture seule, telles que reçues. `null` : champ absent, nul, vide, blanc ou de type
+  /// invalide (ignoré, jamais inventé). Uniquement destiné au détail d'une tâche sélectionnée.
+  final String? instructions;
+
   /// Retard : tâche encore ouverte dont la date civile est strictement antérieure à [today], date civile
   /// de la ferme de la tâche. Même règle que `isOverdueOn` du modèle de production voisin ; l'heure prévue
   /// n'intervient jamais. Une date de tâche ou un [today] qui n'est pas une date civile `YYYY-MM-DD`
@@ -131,3 +137,7 @@ String? parseScheduledTime(Object? value) => value is String && _clockPattern.ha
 
 /// Champ optionnel `estimatedMinutes` : entier de 1 à 1440, sinon `null` sans faire échouer la tâche.
 int? parseEstimatedMinutes(Object? value) => value is int && value >= 1 && value <= 1440 ? value : null;
+
+/// Champ optionnel `instructions` : texte non blanc conservé tel que reçu (retours à la ligne compris),
+/// sinon `null` sans faire échouer la tâche.
+String? parseInstructions(Object? value) => value is String && value.trim().isNotEmpty ? value : null;
