@@ -101,6 +101,27 @@ class TaskItem {
 
   /// Durée estimée en minutes (1 à 1440). `null` : champ absent, nul ou invalide.
   final int? estimatedMinutes;
+
+  /// Retard : tâche encore ouverte dont la date civile est strictement antérieure à [today], date civile
+  /// de la ferme de la tâche. Même règle que `isOverdueOn` du modèle de production voisin ; l'heure prévue
+  /// n'intervient jamais. Une date de tâche ou un [today] qui n'est pas une date civile `YYYY-MM-DD`
+  /// valide ne classe jamais la tâche en retard.
+  bool isOverdueOn(String today) =>
+      status.isOpen && isCalendarDate(localDate) && isCalendarDate(today) && localDate.compareTo(today) < 0;
+}
+
+final _datePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+/// Date civile `YYYY-MM-DD` stricte et existante (2026-02-30 ou 2026-13-01 sont refusées).
+bool isCalendarDate(String value) {
+  final match = _datePattern.firstMatch(value);
+  if (match == null) return false;
+  final year = int.parse(match[1]!);
+  final month = int.parse(match[2]!);
+  final day = int.parse(match[3]!);
+  if (year < 1) return false;
+  final date = DateTime.utc(year, month, day);
+  return date.year == year && date.month == month && date.day == day;
 }
 
 final _clockPattern = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
