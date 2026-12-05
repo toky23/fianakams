@@ -66,8 +66,18 @@ class TaskOverdueBadge extends StatelessWidget {
 
 /// Tableau des tâches pour les écrans larges.
 class TaskTable extends StatelessWidget {
-  const TaskTable({super.key, required this.tasks, this.farmLabel, this.overdueTaskIds = const {}});
+  const TaskTable({
+    super.key,
+    required this.tasks,
+    this.farmLabel,
+    this.overdueTaskIds = const {},
+    this.onOpenInstructions,
+  });
   final List<TaskItem> tasks;
+
+  /// Ouvre le détail en lecture des consignes de la tâche choisie ; `null` par défaut (aucune ouverture).
+  /// Seules les tâches qui ont des consignes sont cliquables.
+  final void Function(TaskItem task)? onOpenInstructions;
 
   /// Tâches à repérer « En retard » ; vide par défaut (aucun repère).
   final Set<String> overdueTaskIds;
@@ -88,8 +98,14 @@ class TaskTable extends StatelessWidget {
     );
   }
 
+  ValueChanged<bool?>? _opener(TaskItem task) {
+    final open = onOpenInstructions;
+    return open == null || task.instructions == null ? null : (_) => open(task);
+  }
+
   Widget _table() {
     return DataTable(
+      showCheckboxColumn: false,
       columns: [
         const DataColumn(label: Text('Tâche')),
         if (farmLabel != null) const DataColumn(label: Text('Ferme')),
@@ -102,8 +118,26 @@ class TaskTable extends StatelessWidget {
       rows: [
         for (final task in tasks)
           DataRow(
+            onSelectChanged: _opener(task),
             cells: [
-              DataCell(Text(task.title, overflow: TextOverflow.ellipsis)),
+              DataCell(
+                task.instructions == null || onOpenInstructions == null
+                    ? Text(task.title, overflow: TextOverflow.ellipsis)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(child: Text(task.title, overflow: TextOverflow.ellipsis)),
+                          const SizedBox(width: FkSpacing.sm),
+                          Icon(
+                            Icons.notes,
+                            key: Key('task-instructions-hint-${task.id}'),
+                            size: 18,
+                            color: FkColors.textMuted,
+                            semanticLabel: 'Consignes disponibles',
+                          ),
+                        ],
+                      ),
+              ),
               if (farmLabel case final label?) DataCell(Text(label(task.farmId))),
               DataCell(Text(formatLocalDate(task.localDate))),
               DataCell(Text(task.scheduledTime ?? '—')),
@@ -130,12 +164,22 @@ class TaskTable extends StatelessWidget {
 
 /// Liste de cartes tactiles pour téléphone : pas de tableau réduit.
 class TaskCardList extends StatelessWidget {
-  const TaskCardList({super.key, required this.tasks, this.farmLabel, this.overdueTaskIds = const {}});
+  const TaskCardList({
+    super.key,
+    required this.tasks,
+    this.farmLabel,
+    this.overdueTaskIds = const {},
+    this.onOpenInstructions,
+  });
   final List<TaskItem> tasks;
   final String Function(String farmId)? farmLabel;
 
   /// Tâches à repérer « En retard » ; vide par défaut (aucun repère).
   final Set<String> overdueTaskIds;
+
+  /// Ouvre le détail en lecture des consignes de la tâche choisie ; `null` par défaut (aucune ouverture).
+  /// Seules les tâches qui ont des consignes proposent le bouton.
+  final void Function(TaskItem task)? onOpenInstructions;
 
   @override
   Widget build(BuildContext context) {
@@ -173,6 +217,16 @@ class TaskCardList extends StatelessWidget {
                             if (overdueTaskIds.contains(task.id)) TaskOverdueBadge(key: Key('task-overdue-${task.id}')),
                           ],
                         ),
+                        if (task.instructions != null && onOpenInstructions != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: FkSpacing.xs),
+                            child: TextButton.icon(
+                              key: Key('task-instructions-open-${task.id}'),
+                              onPressed: () => onOpenInstructions!(task),
+                              icon: const Icon(Icons.notes, size: 18),
+                              label: const Text('Voir les consignes'),
+                            ),
+                          ),
                       ],
                     ),
                   ),

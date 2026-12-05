@@ -11,6 +11,7 @@ import '../../farms/presentation/farm_selector.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_item.dart';
 import '../domain/task_overdue.dart';
+import 'task_instructions_dialog.dart';
 import 'task_views.dart';
 import 'tasks_providers.dart';
 
@@ -123,9 +124,19 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               builder: (context, constraints) => constraints.maxWidth >= 640
                   ? FkCard(
                       padding: EdgeInsets.zero,
-                      child: TaskTable(tasks: tasks, farmLabel: farmLabel, overdueTaskIds: overdueIds),
+                      child: TaskTable(
+                        tasks: tasks,
+                        farmLabel: farmLabel,
+                        overdueTaskIds: overdueIds,
+                        onOpenInstructions: (task) => showTaskInstructions(context, task),
+                      ),
                     )
-                  : TaskCardList(tasks: tasks, farmLabel: farmLabel, overdueTaskIds: overdueIds),
+                  : TaskCardList(
+                      tasks: tasks,
+                      farmLabel: farmLabel,
+                      overdueTaskIds: overdueIds,
+                      onOpenInstructions: (task) => showTaskInstructions(context, task),
+                    ),
             ),
           ),
         ],
