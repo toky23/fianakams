@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -97,12 +99,89 @@ class _WeatherPanelState extends ConsumerState<WeatherPanel> {
           AsyncValueView(
             value: ref.watch(weatherProvider(site)),
             onRetry: () => ref.invalidate(weatherProvider(site)),
-            data: (report) => _WeatherBody(report: report, farm: farm.farm, now: ref.watch(clockProvider)()),
+            data: (report) => _WeatherLive(report: report, farm: farm.farm),
           ),
         ],
       ),
     );
   }
+}
+
+/// Plus long délai d'une seule veille : au-delà, on se réveille puis on recalcule (certaines plateformes
+/// plafonnent les durées de minuterie). Évite tout réveil périodique rapproché.
+const _maxWakeDelay = Duration(days: 1);
+
+/// Délai minimal d'un réarmement après réveil, pour interdire une boucle rapide si l'horloge recule.
+const _minRearmDelay = Duration(seconds: 1);
+
+/// Réévalue la péremption du rapport en mémoire sans appel réseau : une seule minuterie à usage unique,
+/// armée à `expiresAt`, recalculée au retour au premier plan, annulée si le rapport change ou au démontage.
+class _WeatherLive extends ConsumerStatefulWidget {
+  const _WeatherLive({required this.report, required this.farm});
+  final WeatherReport report;
+  final Farm farm;
+
+  @override
+  ConsumerState<_WeatherLive> createState() => _WeatherLiveState();
+}
+
+class _WeatherLiveState extends ConsumerState<_WeatherLive> with WidgetsBindingObserver {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _arm(first: true);
+  }
+
+  @override
+  void didUpdateWidget(_WeatherLive oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.report, widget.report)) _arm(first: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Retour au premier plan : recalcul à partir du rapport en mémoire, sans nouvel appel.
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {});
+      _arm(first: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  /// Arme (ou réarme) l'unique réveil à l'échéance. Aucun réveil sans copie ou si elle est déjà périmée.
+  void _arm({required bool first}) {
+    _timer?.cancel();
+    _timer = null;
+    final snapshot = widget.report.snapshot;
+    if (snapshot == null) return;
+    final now = ref.read(clockProvider)();
+    if (widget.report.stateAt(now) == WeatherDisplayState.stale) return;
+    var delay = snapshot.expiresAt.difference(now);
+    if (delay.isNegative) return;
+    if (!first && delay < _minRearmDelay) delay = _minRearmDelay;
+    if (delay > _maxWakeDelay) delay = _maxWakeDelay;
+    _timer = Timer(delay, _onWake);
+  }
+
+  void _onWake() {
+    _timer = null;
+    if (!mounted) return;
+    setState(() {});
+    _arm(first: false);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _WeatherBody(report: widget.report, farm: widget.farm, now: ref.watch(clockProvider)());
 }
 
 class _WeatherBody extends StatelessWidget {
