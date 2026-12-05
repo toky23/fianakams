@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../farms/domain/farm.dart';
 
+/// Nombre maximal d'échéances horaires affichées.
+const maxUpcomingHourly = 6;
+
 enum WeatherAvailability {
   available,
   noCoordinates,
@@ -89,6 +92,74 @@ class DailyForecast {
   final double? windMaxKmh;
 }
 
+/// Échéance horaire de prévision (`HourlyForecast`). Toute valeur absente ou inutilisable reste `null`.
+@immutable
+class HourlyForecast {
+  const HourlyForecast({
+    required this.validAt,
+    required this.temperatureC,
+    required this.humidityPct,
+    required this.windKmh,
+    required this.precipitationMm,
+    required this.precipitationProbabilityPct,
+  });
+
+  /// Instant d'échéance, toujours exprimé avec un décalage explicite (UTC ou ±hh:mm) : un horodatage sans
+  /// fuseau est refusé plutôt qu'interprété selon le fuseau de l'appareil.
+  final DateTime validAt;
+  final double? temperatureC;
+  final double? humidityPct;
+  final double? windKmh;
+  final double? precipitationMm;
+  final double? precipitationProbabilityPct;
+
+  static final _timestamp = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:[Zz]|[+-](\d{2}):(\d{2}))$',
+  );
+
+  /// Lecture stricte de l'horodatage ; `null` si absent, mal formé, sans décalage ou calendairement impossible.
+  static DateTime? parseTimestamp(Object? raw) {
+    if (raw is! String) return null;
+    final m = _timestamp.firstMatch(raw);
+    if (m == null) return null;
+    int g(int i) => int.parse(m.group(i)!);
+    final year = g(1), month = g(2), day = g(3), hour = g(4), minute = g(5);
+    final second = m.group(6) == null ? 0 : g(6);
+    final offsetHour = m.group(7) == null ? 0 : g(7);
+    final offsetMinute = m.group(8) == null ? 0 : g(8);
+    if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) {
+      return null;
+    }
+    if (DateTime.utc(year, month, day).day != day) return null;
+    return DateTime.tryParse(raw)?.toUtc();
+  }
+
+  static double? _number(Object? value, {double min = double.negativeInfinity, double max = double.infinity}) {
+    if (value is! num || !value.isFinite) return null;
+    final number = value.toDouble();
+    return number < min || number > max ? null : number;
+  }
+
+  /// `null` si l'échéance est inutilisable (élément non objet, horodatage invalide) : elle est alors ignorée.
+  static HourlyForecast? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final validAt = parseTimestamp(json['validAt']);
+    if (validAt == null) return null;
+    return HourlyForecast(
+      validAt: validAt,
+      temperatureC: _number(json['temperatureC']),
+      humidityPct: _number(json['humidityPct'], min: 0, max: 100),
+      windKmh: _number(json['windKmh'], min: 0),
+      precipitationMm: _number(json['precipitationMm'], min: 0),
+      precipitationProbabilityPct: _number(json['precipitationProbabilityPct'], min: 0, max: 100),
+    );
+  }
+
+  /// Lecture tolérante : `hourly` absent, nul ou qui n'est pas une liste donne une liste vide, sans exception.
+  static List<HourlyForecast> listFromJson(Object? raw) =>
+      raw is List ? [for (final item in raw) ?tryParse(item)] : const [];
+}
+
 @immutable
 class WeatherSnapshot {
   const WeatherSnapshot({
@@ -101,6 +172,7 @@ class WeatherSnapshot {
     required this.units,
     required this.observation,
     required this.daily,
+    this.hourly = const [],
   });
 
   factory WeatherSnapshot.fromJson(Map<String, dynamic> json) {
@@ -117,6 +189,7 @@ class WeatherSnapshot {
           ? null
           : WeatherObservation.fromJson(json['observation'] as Map<String, dynamic>),
       daily: (json['daily'] as List).cast<Map<String, dynamic>>().map(DailyForecast.fromJson).toList(),
+      hourly: HourlyForecast.listFromJson(json['hourly']),
     );
   }
 
@@ -129,6 +202,9 @@ class WeatherSnapshot {
   final Map<String, String> units;
   final WeatherObservation? observation;
   final List<DailyForecast> daily;
+
+  /// Échéances horaires valides telles que reçues (ordre et passé non filtrés).
+  final List<HourlyForecast> hourly;
 }
 
 /// Suggestion à examiner : aucune tâche n'est déplacée ni annulée sans validation humaine.
@@ -217,6 +293,21 @@ class WeatherReport {
     WeatherAvailability.available => WeatherDisplayState.fresh,
     _ => WeatherDisplayState.error,
   };
+
+  /// Jusqu'à [limit] prochaines échéances horaires, par ordre chronologique. Vide si la copie est périmée,
+  /// absente ou en erreur (jamais de prévision périmée présentée comme actuelle). Une échéance à l'instant
+  /// exact est conservée (même règle que les règles d'alerte) ; les échéances passées et doublons sont écartés.
+  List<HourlyForecast> upcomingHourlyAt(DateTime now, {int limit = maxUpcomingHourly}) {
+    final state = stateAt(now);
+    final source = snapshot;
+    if (source == null || (state != WeatherDisplayState.fresh && state != WeatherDisplayState.demo)) return const [];
+    final seen = <int>{};
+    final upcoming = [
+      for (final slot in source.hourly)
+        if (!slot.validAt.isBefore(now) && seen.add(slot.validAt.millisecondsSinceEpoch)) slot,
+    ]..sort((a, b) => a.validAt.compareTo(b.validAt));
+    return upcoming.take(limit).toList(growable: false);
+  }
 
   /// Suggestions affichables : jamais issues d'une copie périmée.
   List<WeatherSuggestion> suggestionsAt(DateTime now) => isStaleAt(now) ? const [] : suggestions;

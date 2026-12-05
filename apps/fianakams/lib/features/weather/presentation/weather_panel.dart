@@ -188,6 +188,7 @@ class _WeatherBody extends StatelessWidget {
             ],
           ),
         ],
+        if (snapshot != null) _HourlyForecastSection(report: report, snapshot: snapshot, now: now),
         if (snapshot != null && snapshot.daily.isNotEmpty) ...[
           const SizedBox(height: FkSpacing.md),
           Text('Prévisions journalières', style: theme.textTheme.titleSmall),
@@ -212,6 +213,93 @@ class _WeatherBody extends StatelessWidget {
                 'du poulailler, à relever séparément.',
           ),
         _Suggestions(suggestions: report.suggestionsAt(now)),
+      ],
+    );
+  }
+}
+
+/// Prochaines heures : prévision (jamais une observation), au fuseau du site, masquée si la copie est périmée.
+class _HourlyForecastSection extends StatelessWidget {
+  const _HourlyForecastSection({required this.report, required this.snapshot, required this.now});
+  final WeatherReport report;
+  final WeatherSnapshot snapshot;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = report.stateAt(now);
+    if (state != WeatherDisplayState.fresh && state != WeatherDisplayState.demo) return const SizedBox.shrink();
+    final TimeZoneInfo zone;
+    try {
+      zone = timeZoneInfo(snapshot.timezone);
+    } on ArgumentError {
+      // Fuseau inconnu : aucun repli sur le fuseau de l'appareil, la section n'est pas affichée.
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final slots = report.upcomingHourlyAt(now);
+    final units = snapshot.units;
+    final temperature = units['temperature'] ?? '°C';
+    final humidity = units['humidity'] ?? '%';
+    final wind = units['wind'] ?? 'km/h';
+    final precipitation = units['precipitation'] ?? 'mm';
+    final probability = units['probability'] ?? '%';
+
+    final rows = <Widget>[];
+    String? currentDate;
+    for (final slot in slots) {
+      final date = localDateIn(snapshot.timezone, slot.validAt);
+      if (date != currentDate) {
+        currentDate = date;
+        rows.add(
+          Padding(
+            padding: EdgeInsets.only(top: rows.isEmpty ? 0 : FkSpacing.sm),
+            child: Text(formatLocalDate(date), style: theme.textTheme.labelLarge, key: ValueKey('hourly-day-$date')),
+          ),
+        );
+      }
+      final time = localTimeIn(snapshot.timezone, slot.validAt);
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(top: FkSpacing.xs),
+          child: Wrap(
+            spacing: FkSpacing.md,
+            runSpacing: FkSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                time,
+                style: theme.textTheme.titleSmall,
+                key: ValueKey('hourly-time-${slot.validAt.toIso8601String()}'),
+              ),
+              _Metric(Icons.thermostat, 'Température', _measure(slot.temperatureC, temperature)),
+              _Metric(Icons.water_drop_outlined, 'Humidité', _measure(slot.humidityPct, humidity)),
+              _Metric(
+                Icons.umbrella_outlined,
+                'Pluie',
+                slot.precipitationProbabilityPct == null
+                    ? _measure(slot.precipitationMm, precipitation)
+                    : '${_measure(slot.precipitationMm, precipitation)} '
+                          '(probabilité ${_measure(slot.precipitationProbabilityPct, probability)})',
+              ),
+              _Metric(Icons.air, 'Vent', _measure(slot.windKmh, wind)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: FkSpacing.md),
+        Text('Prochaines heures · prévision${snapshot.isDemo ? ' fictive' : ''}', style: theme.textTheme.titleSmall),
+        Text('Heures en ${zone.label}', style: theme.textTheme.bodySmall),
+        const SizedBox(height: FkSpacing.xs),
+        if (rows.isEmpty)
+          Text('Aucune prévision horaire disponible pour les prochaines heures.', style: theme.textTheme.bodyMedium)
+        else
+          ...rows,
       ],
     );
   }
@@ -302,7 +390,7 @@ class _Metric extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: FkColors.teal),
           const SizedBox(width: 4),
-          Text(value, style: Theme.of(context).textTheme.bodyMedium),
+          Flexible(child: Text(value, style: Theme.of(context).textTheme.bodyMedium)),
         ],
       ),
     );
