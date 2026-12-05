@@ -29,6 +29,12 @@ String localDateIn(String timezone, DateTime instant) {
       '${local.day.toString().padLeft(2, '0')}';
 }
 
+/// Heure murale `HH:mm` d'un instant dans le fuseau donné.
+String localTimeIn(String timezone, DateTime instant) {
+  final local = instant.toUtc().add(timeZoneInfo(timezone).offset);
+  return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+}
+
 String addDaysToLocalDate(String date, int days) {
   final parsed = DateTime.parse('${date}T00:00:00Z').add(Duration(days: days));
   return localDateIn('UTC', parsed);
