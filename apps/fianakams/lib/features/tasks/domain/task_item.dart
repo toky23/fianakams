@@ -55,6 +55,7 @@ class TaskItem {
     this.scheduledTime,
     this.estimatedMinutes,
     this.instructions,
+    this.notes,
   });
 
   factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
@@ -70,6 +71,7 @@ class TaskItem {
     scheduledTime: parseScheduledTime(json['scheduledTime']),
     estimatedMinutes: parseEstimatedMinutes(json['estimatedMinutes']),
     instructions: parseInstructions(json['instructions']),
+    notes: parseNotes(json['notes']),
   );
 
   /// Le contrat exige la clé `activity` mais autorise `null` (tâche sans activité).
@@ -108,6 +110,14 @@ class TaskItem {
   /// Consignes en lecture seule, telles que reçues. `null` : champ absent, nul, vide, blanc ou de type
   /// invalide (ignoré, jamais inventé). Uniquement destiné au détail d'une tâche sélectionnée.
   final String? instructions;
+
+  /// Consignes complémentaires (`notes`) en lecture seule, telles que reçues. `null` : champ absent, nul, vide,
+  /// blanc, non textuel ou de plus de [taskNotesMaxLength] caractères (ignoré, jamais tronqué ni inventé).
+  /// Uniquement destiné au détail d'une tâche sélectionnée.
+  final String? notes;
+
+  /// Vrai si la tâche a des consignes et/ou des consignes complémentaires à afficher dans son détail.
+  bool get hasInstructionDetails => instructions != null || notes != null;
 
   /// Retard : tâche encore ouverte dont la date civile est strictement antérieure à [today], date civile
   /// de la ferme de la tâche. Même règle que `isOverdueOn` du modèle de production voisin ; l'heure prévue
@@ -157,3 +167,11 @@ int? parseEstimatedMinutes(Object? value) => value is int && value >= 1 && value
 /// Champ optionnel `instructions` : texte non blanc conservé tel que reçu (retours à la ligne compris),
 /// sinon `null` sans faire échouer la tâche.
 String? parseInstructions(Object? value) => value is String && value.trim().isNotEmpty ? value : null;
+
+/// Longueur maximale des consignes complémentaires, en caractères Unicode (points de code), comme le contrat.
+const taskNotesMaxLength = 2000;
+
+/// Champ optionnel `notes` : texte non blanc d'au plus [taskNotesMaxLength] caractères, conservé tel que reçu
+/// (retours à la ligne et espaces compris), sinon `null` sans faire échouer la tâche.
+String? parseNotes(Object? value) =>
+    value is String && value.trim().isNotEmpty && value.runes.length <= taskNotesMaxLength ? value : null;

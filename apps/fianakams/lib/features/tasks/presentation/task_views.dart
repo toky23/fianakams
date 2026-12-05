@@ -76,7 +76,7 @@ class TaskTable extends StatelessWidget {
   final List<TaskItem> tasks;
 
   /// Ouvre le détail en lecture des consignes de la tâche choisie ; `null` par défaut (aucune ouverture).
-  /// Seules les tâches qui ont des consignes sont cliquables.
+  /// Seules les tâches qui ont des consignes ou des consignes complémentaires sont cliquables.
   final void Function(TaskItem task)? onOpenInstructions;
 
   /// Tâches à repérer « En retard » ; vide par défaut (aucun repère).
@@ -100,7 +100,7 @@ class TaskTable extends StatelessWidget {
 
   ValueChanged<bool?>? _opener(TaskItem task) {
     final open = onOpenInstructions;
-    return open == null || task.instructions == null ? null : (_) => open(task);
+    return open == null || !task.hasInstructionDetails ? null : (_) => open(task);
   }
 
   Widget _table() {
@@ -121,7 +121,7 @@ class TaskTable extends StatelessWidget {
             onSelectChanged: _opener(task),
             cells: [
               DataCell(
-                task.instructions == null || onOpenInstructions == null
+                !task.hasInstructionDetails || onOpenInstructions == null
                     ? Text(task.title, overflow: TextOverflow.ellipsis)
                     : Row(
                         mainAxisSize: MainAxisSize.min,
@@ -178,7 +178,7 @@ class TaskCardList extends StatelessWidget {
   final Set<String> overdueTaskIds;
 
   /// Ouvre le détail en lecture des consignes de la tâche choisie ; `null` par défaut (aucune ouverture).
-  /// Seules les tâches qui ont des consignes proposent le bouton.
+  /// Seules les tâches qui ont des consignes ou des consignes complémentaires proposent le bouton.
   final void Function(TaskItem task)? onOpenInstructions;
 
   @override
@@ -217,7 +217,7 @@ class TaskCardList extends StatelessWidget {
                             if (overdueTaskIds.contains(task.id)) TaskOverdueBadge(key: Key('task-overdue-${task.id}')),
                           ],
                         ),
-                        if (task.instructions != null && onOpenInstructions != null)
+                        if (task.hasInstructionDetails && onOpenInstructions != null)
                           Padding(
                             padding: const EdgeInsets.only(top: FkSpacing.xs),
                             child: TextButton.icon(
