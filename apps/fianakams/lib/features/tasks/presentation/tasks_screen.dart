@@ -11,7 +11,10 @@ import '../../farms/presentation/farm_selector.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_item.dart';
 import '../domain/task_overdue.dart';
+import '../domain/task_report_draft.dart';
 import 'task_instructions_dialog.dart';
+import 'task_report_draft_dialog.dart';
+import 'task_report_drafts_providers.dart';
 import 'task_views.dart';
 import 'tasks_providers.dart';
 
@@ -51,14 +54,49 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scope = ref.watch(farmScopeProvider).value;
+    final orgAsync = ref.watch(currentOrganizationProvider);
+    final scopeAsync = ref.watch(farmScopeProvider);
+    final scope = scopeAsync.isLoading || scopeAsync.hasError ? null : scopeAsync.value;
+    final organizationId = orgAsync.isLoading || orgAsync.hasError ? null : orgAsync.value?.organization.id;
+    final scopeFarmIds = scope == null ? const <String>{} : scope.farms.map((f) => f.farm.id).toSet();
     final farmLabel = scope != null && scope.isAll ? scope.farmName : null;
     final tasksValue = ref.watch(tasksProvider);
     final allTasks = tasksValue.value;
+    final currentUserId = ref.watch(taskCurrentUserIdProvider);
+    final draftsAsync = ref.watch(taskReportDraftsProvider);
+    // Ne jamais réutiliser la valeur précédente d'AsyncValue pendant un rechargement
+    // ou un changement de profil / entreprise / ferme.
+    final scopeReady =
+        currentUserId != null &&
+        organizationId != null &&
+        scope != null &&
+        !draftsAsync.isLoading &&
+        !draftsAsync.hasError;
+    final reportDrafts = scopeReady
+        ? filterDraftsForScope(
+            draftsAsync.value ?? const <String, TaskReportDraft>{},
+            organizationId: organizationId,
+            userId: currentUserId,
+            farmIds: scopeFarmIds,
+          )
+        : const <String, TaskReportDraft>{};
     // Sans périmètre ou sans liste chargée, rien n'est classé en retard.
     final overdueIds = scope == null || allTasks == null
         ? const <String>{}
         : overdueTaskIds(tasks: allTasks, farms: scope.farms.map((f) => f.farm), now: ref.watch(clockProvider)());
+    bool canEditTask(TaskItem task) =>
+        scopeReady &&
+        task.organizationId == organizationId &&
+        scopeFarmIds.contains(task.farmId) &&
+        canEditTaskReportDraft(task: task, currentUserId: currentUserId);
+    void openDraft(TaskItem task) {
+      final userId = currentUserId;
+      if (userId == null || !canEditTask(task)) return;
+      final draft = reportDrafts[task.id];
+      final scopedDraft = draft != null && draft.matchesScope(task: task, userId: userId) ? draft : null;
+      showTaskReportDraftDialog(context, task: task, userId: userId, initialDraft: scopedDraft);
+    }
+
     return PageScaffold(
       title: 'Tâches',
       subtitle: 'Travail quotidien de la ferme choisie',
@@ -129,6 +167,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                         farmLabel: farmLabel,
                         overdueTaskIds: overdueIds,
                         onOpenInstructions: (task) => showTaskInstructions(context, task),
+                        reportDrafts: reportDrafts,
+                        canEditReportDraft: canEditTask,
+                        onOpenReportDraft: scopeReady ? openDraft : null,
                       ),
                     )
                   : TaskCardList(
@@ -136,6 +177,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       farmLabel: farmLabel,
                       overdueTaskIds: overdueIds,
                       onOpenInstructions: (task) => showTaskInstructions(context, task),
+                      reportDrafts: reportDrafts,
+                      canEditReportDraft: canEditTask,
+                      onOpenReportDraft: scopeReady ? openDraft : null,
                     ),
             ),
           ),

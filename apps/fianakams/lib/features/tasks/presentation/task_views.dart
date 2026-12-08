@@ -5,6 +5,7 @@ import '../../../core/ui/fk_card.dart';
 import '../../../core/ui/formatters.dart';
 import '../../../core/ui/status_badge.dart';
 import '../domain/task_item.dart';
+import '../domain/task_report_draft.dart';
 
 FkTone taskStatusTone(TaskStatus status) => switch (status) {
   TaskStatus.todo => FkTone.neutral,
@@ -64,6 +65,23 @@ class TaskOverdueBadge extends StatelessWidget {
   Widget build(BuildContext context) => const FkStatusBadge(label: 'En retard', tone: FkTone.danger, icon: Icons.alarm);
 }
 
+/// Repère de brouillon local hors connexion : indique explicitement qu'aucune donnée ni photo
+/// fictive n'a été envoyée, sans promettre de synchronisation future dans ce mode.
+class TaskReportDraftBadge extends StatelessWidget {
+  const TaskReportDraftBadge({super.key, required this.draft});
+  final TaskReportDraft draft;
+
+  @override
+  Widget build(BuildContext context) {
+    final photoCount = draft.photos.length;
+    final label = photoCount == 0
+        ? draft.status.shortLabel
+        : '${draft.status.shortLabel} · $photoCount photo${photoCount > 1 ? 's' : ''} '
+              'fictive${photoCount > 1 ? 's' : ''} (sur appareil, non envoyée${photoCount > 1 ? 's' : ''})';
+    return FkStatusBadge(label: label, tone: FkTone.warning, icon: Icons.cloud_off_outlined);
+  }
+}
+
 /// Tableau des tâches pour les écrans larges.
 class TaskTable extends StatelessWidget {
   const TaskTable({
@@ -72,6 +90,9 @@ class TaskTable extends StatelessWidget {
     this.farmLabel,
     this.overdueTaskIds = const {},
     this.onOpenInstructions,
+    this.reportDrafts = const {},
+    this.canEditReportDraft,
+    this.onOpenReportDraft,
   });
   final List<TaskItem> tasks;
 
@@ -84,6 +105,30 @@ class TaskTable extends StatelessWidget {
 
   /// Nom de la ferme de chaque tâche, affiché en vue consolidée.
   final String Function(String farmId)? farmLabel;
+
+  /// Brouillons locaux du compte actif, indexés par identifiant de tâche.
+  final Map<String, TaskReportDraft> reportDrafts;
+
+  /// Indique si le compte actif peut créer ou modifier un brouillon local sur cette tâche.
+  final bool Function(TaskItem task)? canEditReportDraft;
+
+  /// Ouvre la saisie locale du brouillon de compte rendu pour une tâche éligible.
+  final void Function(TaskItem task)? onOpenReportDraft;
+
+  TaskReportDraft? _draftFor(TaskItem task) {
+    final draft = reportDrafts[task.id];
+    if (draft == null) return null;
+    return draft.organizationId == task.organizationId &&
+            draft.farmId == task.farmId &&
+            draft.taskId == task.id &&
+            draft.userId == task.assigneeUserId
+        ? draft
+        : null;
+  }
+
+  bool _canEdit(TaskItem task) => onOpenReportDraft != null && (canEditReportDraft?.call(task) ?? false);
+
+  bool get _showReportColumn => tasks.any((t) => _canEdit(t) || _draftFor(t) != null);
 
   @override
   Widget build(BuildContext context) {
@@ -104,8 +149,11 @@ class TaskTable extends StatelessWidget {
   }
 
   Widget _table() {
+    final showReportColumn = _showReportColumn;
     return DataTable(
       showCheckboxColumn: false,
+      columnSpacing: showReportColumn ? 20 : null,
+      horizontalMargin: showReportColumn ? 16 : null,
       columns: [
         const DataColumn(label: Text('Tâche')),
         if (farmLabel != null) const DataColumn(label: Text('Ferme')),
@@ -114,6 +162,7 @@ class TaskTable extends StatelessWidget {
         const DataColumn(label: Text('Durée estimée')),
         const DataColumn(label: Text('Priorité')),
         const DataColumn(label: Text('État')),
+        if (showReportColumn) const DataColumn(label: Text('Compte rendu')),
       ],
       rows: [
         for (final task in tasks)
@@ -155,7 +204,30 @@ class TaskTable extends StatelessWidget {
                       )
                     : TaskStatusBadge(status: task.status),
               ),
+              if (showReportColumn) DataCell(_reportCell(task)),
             ],
+          ),
+      ],
+    );
+  }
+
+  Widget _reportCell(TaskItem task) {
+    final draft = _draftFor(task);
+    final editable = _canEdit(task);
+    if (!editable && draft == null) return const Text('—');
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (draft != null) ...[
+          TaskReportDraftBadge(key: Key('task-report-badge-${task.id}'), draft: draft),
+          if (editable) const SizedBox(width: FkSpacing.sm),
+        ],
+        if (editable)
+          TextButton.icon(
+            key: Key('task-report-open-${task.id}'),
+            onPressed: () => onOpenReportDraft!(task),
+            icon: const Icon(Icons.edit_note_outlined, size: 18),
+            label: Text(draft == null ? 'Brouillon local' : 'Modifier'),
           ),
       ],
     );
@@ -170,6 +242,9 @@ class TaskCardList extends StatelessWidget {
     this.farmLabel,
     this.overdueTaskIds = const {},
     this.onOpenInstructions,
+    this.reportDrafts = const {},
+    this.canEditReportDraft,
+    this.onOpenReportDraft,
   });
   final List<TaskItem> tasks;
   final String Function(String farmId)? farmLabel;
@@ -180,6 +255,28 @@ class TaskCardList extends StatelessWidget {
   /// Ouvre le détail en lecture des consignes de la tâche choisie ; `null` par défaut (aucune ouverture).
   /// Seules les tâches qui ont des consignes ou des consignes complémentaires proposent le bouton.
   final void Function(TaskItem task)? onOpenInstructions;
+
+  /// Brouillons locaux du compte actif, indexés par identifiant de tâche.
+  final Map<String, TaskReportDraft> reportDrafts;
+
+  /// Indique si le compte actif peut créer ou modifier un brouillon local sur cette tâche.
+  final bool Function(TaskItem task)? canEditReportDraft;
+
+  /// Ouvre la saisie locale du brouillon de compte rendu pour une tâche éligible.
+  final void Function(TaskItem task)? onOpenReportDraft;
+
+  TaskReportDraft? _draftFor(TaskItem task) {
+    final draft = reportDrafts[task.id];
+    if (draft == null) return null;
+    return draft.organizationId == task.organizationId &&
+            draft.farmId == task.farmId &&
+            draft.taskId == task.id &&
+            draft.userId == task.assigneeUserId
+        ? draft
+        : null;
+  }
+
+  bool _canEdit(TaskItem task) => onOpenReportDraft != null && (canEditReportDraft?.call(task) ?? false);
 
   @override
   Widget build(BuildContext context) {
@@ -215,16 +312,34 @@ class TaskCardList extends StatelessWidget {
                           children: [
                             TaskStatusBadge(status: task.status),
                             if (overdueTaskIds.contains(task.id)) TaskOverdueBadge(key: Key('task-overdue-${task.id}')),
+                            if (_draftFor(task) case final draft?)
+                              TaskReportDraftBadge(key: Key('task-report-badge-${task.id}'), draft: draft),
                           ],
                         ),
-                        if (task.hasInstructionDetails && onOpenInstructions != null)
+                        if ((task.hasInstructionDetails && onOpenInstructions != null) || _canEdit(task))
                           Padding(
                             padding: const EdgeInsets.only(top: FkSpacing.xs),
-                            child: TextButton.icon(
-                              key: Key('task-instructions-open-${task.id}'),
-                              onPressed: () => onOpenInstructions!(task),
-                              icon: const Icon(Icons.notes, size: 18),
-                              label: const Text('Voir les consignes'),
+                            child: Wrap(
+                              spacing: FkSpacing.xs,
+                              runSpacing: FkSpacing.xs,
+                              children: [
+                                if (task.hasInstructionDetails && onOpenInstructions != null)
+                                  TextButton.icon(
+                                    key: Key('task-instructions-open-${task.id}'),
+                                    onPressed: () => onOpenInstructions!(task),
+                                    icon: const Icon(Icons.notes, size: 18),
+                                    label: const Text('Voir les consignes'),
+                                  ),
+                                if (_canEdit(task))
+                                  TextButton.icon(
+                                    key: Key('task-report-open-${task.id}'),
+                                    onPressed: () => onOpenReportDraft!(task),
+                                    icon: const Icon(Icons.edit_note_outlined, size: 18),
+                                    label: Text(
+                                      _draftFor(task) != null ? 'Modifier le brouillon' : 'Compte rendu hors connexion',
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                       ],
