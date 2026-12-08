@@ -13,12 +13,71 @@ class StorageProbes extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-@DriftDatabase(tables: [StorageProbes])
+/// Brouillon local de compte rendu d'une tâche, conservé hors connexion dans le périmètre
+/// strict `(organizationId, userId, farmId, taskId)`. Un seul brouillon par tâche et par compte.
+@DataClassName('TaskReportDraftRow')
+class TaskReportDrafts extends Table {
+  TextColumn get id => text()();
+  TextColumn get organizationId => text()();
+  TextColumn get farmId => text()();
+  TextColumn get taskId => text()();
+  TextColumn get userId => text()();
+  TextColumn get comment => text()();
+  TextColumn get quantityNote => text().nullable()();
+  TextColumn get syncStatus => text().withDefault(const Constant('local_draft'))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {organizationId, userId, taskId},
+  ];
+}
+
+/// Photo fictive ou locale en attente d'envoi, liée à un brouillon de compte rendu
+/// dans le même périmètre `(organizationId, userId, farmId, taskId)`.
+@DataClassName('PendingTaskReportPhotoRow')
+class PendingTaskReportPhotos extends Table {
+  TextColumn get id => text()();
+  TextColumn get draftId => text().references(TaskReportDrafts, #id, onDelete: KeyAction.cascade)();
+  TextColumn get organizationId => text()();
+  TextColumn get farmId => text()();
+  TextColumn get taskId => text()();
+  TextColumn get userId => text()();
+  TextColumn get fileName => text()();
+  TextColumn get mimeType => text()();
+  IntColumn get sizeBytes => integer()();
+  BlobColumn get bytes => blob()();
+  TextColumn get uploadStatus => text().withDefault(const Constant('pending_upload'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [StorageProbes, TaskReportDrafts, PendingTaskReportPhotos])
 class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(taskReportDrafts);
+        await m.createTable(pendingTaskReportPhotos);
+      }
+    },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+    },
+  );
 
   Future<int> writeProbe(String label, DateTime now) =>
       into(storageProbes).insert(StorageProbesCompanion.insert(label: label, createdAt: now));
@@ -28,6 +87,157 @@ class LocalDatabase extends _$LocalDatabase {
     final row = await (selectOnly(storageProbes)..addColumns([count])).getSingle();
     return row.read(count) ?? 0;
   }
+
+  /// Lit les brouillons du compte dans l'entreprise et les fermes demandées.
+  Future<List<TaskReportDraftRow>> listTaskReportDraftRows({
+    required String organizationId,
+    required String userId,
+    required Set<String> farmIds,
+  }) async {
+    if (farmIds.isEmpty) return const [];
+    return (select(taskReportDrafts)
+          ..where((t) => t.organizationId.equals(organizationId) & t.userId.equals(userId) & t.farmId.isIn(farmIds))
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt), (t) => OrderingTerm.asc(t.id)]))
+        .get();
+  }
+
+  /// Lit un brouillon unique pour le compte et la tâche donnés.
+  Future<TaskReportDraftRow?> findTaskReportDraftRow({
+    required String organizationId,
+    required String userId,
+    required String farmId,
+    required String taskId,
+  }) =>
+      (select(taskReportDrafts)..where(
+            (t) =>
+                t.organizationId.equals(organizationId) &
+                t.userId.equals(userId) &
+                t.farmId.equals(farmId) &
+                t.taskId.equals(taskId),
+          ))
+          .getSingleOrNull();
+
+  /// Lit les photos en attente pour un ensemble de brouillons dans le périmètre du compte.
+  Future<List<PendingTaskReportPhotoRow>> listPendingPhotoRows({
+    required String organizationId,
+    required String userId,
+    required Iterable<String> draftIds,
+  }) async {
+    final ids = draftIds.toSet();
+    if (ids.isEmpty) return const [];
+    return (select(pendingTaskReportPhotos)
+          ..where((p) => p.organizationId.equals(organizationId) & p.userId.equals(userId) & p.draftId.isIn(ids))
+          ..orderBy([(p) => OrderingTerm.asc(p.createdAt), (p) => OrderingTerm.asc(p.id)]))
+        .get();
+  }
+
+  /// Enregistre ou met à jour de façon atomique le brouillon et ses photos en attente.
+  /// Un brouillon existant pour `(organizationId, userId, taskId)` est mis à jour sur place
+  /// sans créer de doublon.
+  Future<TaskReportDraftRow> upsertTaskReportDraftWithPhotos({
+    required String draftId,
+    required String organizationId,
+    required String farmId,
+    required String taskId,
+    required String userId,
+    required String comment,
+    required String? quantityNote,
+    required DateTime now,
+    required List<PendingTaskReportPhotosCompanion> photos,
+  }) => transaction(() async {
+    final existing = await findTaskReportDraftRow(
+      organizationId: organizationId,
+      userId: userId,
+      farmId: farmId,
+      taskId: taskId,
+    );
+    final effectiveDraftId = existing?.id ?? draftId;
+    final createdAt = existing?.createdAt ?? now;
+    if (existing == null) {
+      await into(taskReportDrafts).insert(
+        TaskReportDraftsCompanion.insert(
+          id: effectiveDraftId,
+          organizationId: organizationId,
+          farmId: farmId,
+          taskId: taskId,
+          userId: userId,
+          comment: comment,
+          quantityNote: Value(quantityNote),
+          createdAt: createdAt,
+          updatedAt: now,
+        ),
+      );
+    } else {
+      await (update(taskReportDrafts)..where(
+            (t) =>
+                t.id.equals(effectiveDraftId) &
+                t.organizationId.equals(organizationId) &
+                t.userId.equals(userId) &
+                t.farmId.equals(farmId) &
+                t.taskId.equals(taskId),
+          ))
+          .write(
+            TaskReportDraftsCompanion(
+              comment: Value(comment),
+              quantityNote: Value(quantityNote),
+              syncStatus: const Value('local_draft'),
+              updatedAt: Value(now),
+            ),
+          );
+    }
+    await (delete(pendingTaskReportPhotos)..where(
+          (p) =>
+              p.draftId.equals(effectiveDraftId) &
+              p.organizationId.equals(organizationId) &
+              p.userId.equals(userId) &
+              p.farmId.equals(farmId) &
+              p.taskId.equals(taskId),
+        ))
+        .go();
+    for (final photo in photos) {
+      await into(pendingTaskReportPhotos).insert(
+        photo.copyWith(
+          draftId: Value(effectiveDraftId),
+          organizationId: Value(organizationId),
+          farmId: Value(farmId),
+          taskId: Value(taskId),
+          userId: Value(userId),
+          uploadStatus: const Value('pending_upload'),
+        ),
+      );
+    }
+    return (await findTaskReportDraftRow(
+      organizationId: organizationId,
+      userId: userId,
+      farmId: farmId,
+      taskId: taskId,
+    ))!;
+  });
+
+  /// Supprime le brouillon et ses photos en attente dans le périmètre strict du compte et de la tâche.
+  Future<int> deleteTaskReportDraft({
+    required String organizationId,
+    required String userId,
+    required String farmId,
+    required String taskId,
+  }) => transaction(() async {
+    await (delete(pendingTaskReportPhotos)..where(
+          (p) =>
+              p.organizationId.equals(organizationId) &
+              p.userId.equals(userId) &
+              p.farmId.equals(farmId) &
+              p.taskId.equals(taskId),
+        ))
+        .go();
+    return (delete(taskReportDrafts)..where(
+          (t) =>
+              t.organizationId.equals(organizationId) &
+              t.userId.equals(userId) &
+              t.farmId.equals(farmId) &
+              t.taskId.equals(taskId),
+        ))
+        .go();
+  });
 }
 
 /// Décrit le moteur de stockage choisi par drift sur le web.

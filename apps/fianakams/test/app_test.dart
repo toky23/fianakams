@@ -1,9 +1,11 @@
+import 'package:drift/native.dart';
 import 'package:fianakams/app/app.dart';
 import 'package:fianakams/app/shell.dart';
 import 'package:fianakams/core/config/app_config.dart';
 import 'package:fianakams/core/domain/local_time.dart';
 import 'package:fianakams/core/local/demo_identity.dart';
 import 'package:fianakams/core/local/fixture_data.dart';
+import 'package:fianakams/core/storage/local_database.dart';
 import 'package:fianakams/core/ui/formatters.dart';
 import 'package:fianakams/features/farms/presentation/farm_providers.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +35,11 @@ Future<ProviderContainer> pumpApp(
       retry: (retryCount, error) => null,
       overrides: [
         appConfigProvider.overrideWithValue(config),
+        localDatabaseProvider.overrideWith((ref) {
+          final database = LocalDatabase(NativeDatabase.memory());
+          ref.onDispose(database.close);
+          return database;
+        }),
         localLatencyProvider.overrideWithValue(Duration.zero),
         fixtureDataProvider.overrideWith((ref) async => testFixtures),
         clockProvider.overrideWithValue(() => fixedNow),
@@ -629,5 +636,52 @@ void main() {
       config: AppConfig.resolve(rawMode: '', rawApiBaseUrl: '', isRelease: true),
     );
     expect(find.text('Configuration invalide'), findsOneWidget);
+  });
+
+  testWidgets('tâches : l’employé conserve un brouillon local avec photo fictive dans son seul périmètre', (
+    tester,
+  ) async {
+    const employeeId = '00000000-0000-4000-8000-000000000103';
+    const managerId = '00000000-0000-4000-8000-000000000104';
+    const assignedTaskId = '00000000-0000-4000-8000-000000000801';
+    const otherTaskId = '00000000-0000-4000-8000-000000000805';
+
+    final container = await pumpApp(tester, size: phone, userId: employeeId);
+    await tester.tap(find.text('Tâches'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('task-report-open-$assignedTaskId')), findsOneWidget);
+    expect(find.byKey(const Key('task-report-open-$otherTaskId')), findsNothing);
+
+    final openButton = find.byKey(const Key('task-report-open-$assignedTaskId'));
+    await tester.ensureVisible(openButton);
+    await tester.pumpAndSettle();
+    await tester.tap(openButton);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('task-report-comment-field')), 'Brouillon terrain hors ligne');
+    final addPhoto = find.byKey(const Key('task-report-add-photo'));
+    await tester.ensureVisible(addPhoto);
+    await tester.pumpAndSettle();
+    await tester.tap(addPhoto);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-report-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Brouillon local · 1 photo fictive (sur appareil, non envoyée)'), findsOneWidget);
+    expect(find.textContaining('Synchronisé'), findsNothing);
+
+    // Persistance après changement d'écran puis retour sur Tâches.
+    await tester.tap(find.text('Accueil'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tâches'));
+    await tester.pumpAndSettle();
+    expect(find.text('Brouillon local · 1 photo fictive (sur appareil, non envoyée)'), findsOneWidget);
+
+    // Cloisonnement lors du changement de compte.
+    container.read(demoUserProvider.notifier).select(managerId);
+    await tester.pumpAndSettle();
+    expect(find.text('Brouillon local · 1 photo fictive (sur appareil, non envoyée)'), findsNothing);
+    expect(find.byKey(const Key('task-report-open-$assignedTaskId')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

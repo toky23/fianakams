@@ -204,14 +204,1158 @@ class StorageProbesCompanion extends UpdateCompanion<StorageProbe> {
   }
 }
 
+class $TaskReportDraftsTable extends TaskReportDrafts with TableInfo<$TaskReportDraftsTable, TaskReportDraftRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TaskReportDraftsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _organizationIdMeta = const VerificationMeta('organizationId');
+  @override
+  late final GeneratedColumn<String> organizationId = GeneratedColumn<String>(
+    'organization_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _farmIdMeta = const VerificationMeta('farmId');
+  @override
+  late final GeneratedColumn<String> farmId = GeneratedColumn<String>(
+    'farm_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _taskIdMeta = const VerificationMeta('taskId');
+  @override
+  late final GeneratedColumn<String> taskId = GeneratedColumn<String>(
+    'task_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _commentMeta = const VerificationMeta('comment');
+  @override
+  late final GeneratedColumn<String> comment = GeneratedColumn<String>(
+    'comment',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _quantityNoteMeta = const VerificationMeta('quantityNote');
+  @override
+  late final GeneratedColumn<String> quantityNote = GeneratedColumn<String>(
+    'quantity_note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _syncStatusMeta = const VerificationMeta('syncStatus');
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+    'sync_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('local_draft'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    organizationId,
+    farmId,
+    taskId,
+    userId,
+    comment,
+    quantityNote,
+    syncStatus,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'task_report_drafts';
+  @override
+  VerificationContext validateIntegrity(Insertable<TaskReportDraftRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('organization_id')) {
+      context.handle(
+        _organizationIdMeta,
+        organizationId.isAcceptableOrUnknown(data['organization_id']!, _organizationIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_organizationIdMeta);
+    }
+    if (data.containsKey('farm_id')) {
+      context.handle(_farmIdMeta, farmId.isAcceptableOrUnknown(data['farm_id']!, _farmIdMeta));
+    } else if (isInserting) {
+      context.missing(_farmIdMeta);
+    }
+    if (data.containsKey('task_id')) {
+      context.handle(_taskIdMeta, taskId.isAcceptableOrUnknown(data['task_id']!, _taskIdMeta));
+    } else if (isInserting) {
+      context.missing(_taskIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(_userIdMeta, userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('comment')) {
+      context.handle(_commentMeta, comment.isAcceptableOrUnknown(data['comment']!, _commentMeta));
+    } else if (isInserting) {
+      context.missing(_commentMeta);
+    }
+    if (data.containsKey('quantity_note')) {
+      context.handle(_quantityNoteMeta, quantityNote.isAcceptableOrUnknown(data['quantity_note']!, _quantityNoteMeta));
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(_syncStatusMeta, syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {organizationId, userId, taskId},
+  ];
+  @override
+  TaskReportDraftRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TaskReportDraftRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      organizationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}organization_id'],
+      )!,
+      farmId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}farm_id'])!,
+      taskId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}task_id'])!,
+      userId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}user_id'])!,
+      comment: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}comment'])!,
+      quantityNote: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}quantity_note']),
+      syncStatus: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}sync_status'])!,
+      createdAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      updatedAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+    );
+  }
+
+  @override
+  $TaskReportDraftsTable createAlias(String alias) {
+    return $TaskReportDraftsTable(attachedDatabase, alias);
+  }
+}
+
+class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraftRow> {
+  final String id;
+  final String organizationId;
+  final String farmId;
+  final String taskId;
+  final String userId;
+  final String comment;
+  final String? quantityNote;
+  final String syncStatus;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const TaskReportDraftRow({
+    required this.id,
+    required this.organizationId,
+    required this.farmId,
+    required this.taskId,
+    required this.userId,
+    required this.comment,
+    this.quantityNote,
+    required this.syncStatus,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['organization_id'] = Variable<String>(organizationId);
+    map['farm_id'] = Variable<String>(farmId);
+    map['task_id'] = Variable<String>(taskId);
+    map['user_id'] = Variable<String>(userId);
+    map['comment'] = Variable<String>(comment);
+    if (!nullToAbsent || quantityNote != null) {
+      map['quantity_note'] = Variable<String>(quantityNote);
+    }
+    map['sync_status'] = Variable<String>(syncStatus);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  TaskReportDraftsCompanion toCompanion(bool nullToAbsent) {
+    return TaskReportDraftsCompanion(
+      id: Value(id),
+      organizationId: Value(organizationId),
+      farmId: Value(farmId),
+      taskId: Value(taskId),
+      userId: Value(userId),
+      comment: Value(comment),
+      quantityNote: quantityNote == null && nullToAbsent ? const Value.absent() : Value(quantityNote),
+      syncStatus: Value(syncStatus),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory TaskReportDraftRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TaskReportDraftRow(
+      id: serializer.fromJson<String>(json['id']),
+      organizationId: serializer.fromJson<String>(json['organizationId']),
+      farmId: serializer.fromJson<String>(json['farmId']),
+      taskId: serializer.fromJson<String>(json['taskId']),
+      userId: serializer.fromJson<String>(json['userId']),
+      comment: serializer.fromJson<String>(json['comment']),
+      quantityNote: serializer.fromJson<String?>(json['quantityNote']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'organizationId': serializer.toJson<String>(organizationId),
+      'farmId': serializer.toJson<String>(farmId),
+      'taskId': serializer.toJson<String>(taskId),
+      'userId': serializer.toJson<String>(userId),
+      'comment': serializer.toJson<String>(comment),
+      'quantityNote': serializer.toJson<String?>(quantityNote),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  TaskReportDraftRow copyWith({
+    String? id,
+    String? organizationId,
+    String? farmId,
+    String? taskId,
+    String? userId,
+    String? comment,
+    Value<String?> quantityNote = const Value.absent(),
+    String? syncStatus,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => TaskReportDraftRow(
+    id: id ?? this.id,
+    organizationId: organizationId ?? this.organizationId,
+    farmId: farmId ?? this.farmId,
+    taskId: taskId ?? this.taskId,
+    userId: userId ?? this.userId,
+    comment: comment ?? this.comment,
+    quantityNote: quantityNote.present ? quantityNote.value : this.quantityNote,
+    syncStatus: syncStatus ?? this.syncStatus,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  TaskReportDraftRow copyWithCompanion(TaskReportDraftsCompanion data) {
+    return TaskReportDraftRow(
+      id: data.id.present ? data.id.value : this.id,
+      organizationId: data.organizationId.present ? data.organizationId.value : this.organizationId,
+      farmId: data.farmId.present ? data.farmId.value : this.farmId,
+      taskId: data.taskId.present ? data.taskId.value : this.taskId,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      comment: data.comment.present ? data.comment.value : this.comment,
+      quantityNote: data.quantityNote.present ? data.quantityNote.value : this.quantityNote,
+      syncStatus: data.syncStatus.present ? data.syncStatus.value : this.syncStatus,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TaskReportDraftRow(')
+          ..write('id: $id, ')
+          ..write('organizationId: $organizationId, ')
+          ..write('farmId: $farmId, ')
+          ..write('taskId: $taskId, ')
+          ..write('userId: $userId, ')
+          ..write('comment: $comment, ')
+          ..write('quantityNote: $quantityNote, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, organizationId, farmId, taskId, userId, comment, quantityNote, syncStatus, createdAt, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TaskReportDraftRow &&
+          other.id == this.id &&
+          other.organizationId == this.organizationId &&
+          other.farmId == this.farmId &&
+          other.taskId == this.taskId &&
+          other.userId == this.userId &&
+          other.comment == this.comment &&
+          other.quantityNote == this.quantityNote &&
+          other.syncStatus == this.syncStatus &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
+  final Value<String> id;
+  final Value<String> organizationId;
+  final Value<String> farmId;
+  final Value<String> taskId;
+  final Value<String> userId;
+  final Value<String> comment;
+  final Value<String?> quantityNote;
+  final Value<String> syncStatus;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const TaskReportDraftsCompanion({
+    this.id = const Value.absent(),
+    this.organizationId = const Value.absent(),
+    this.farmId = const Value.absent(),
+    this.taskId = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.comment = const Value.absent(),
+    this.quantityNote = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TaskReportDraftsCompanion.insert({
+    required String id,
+    required String organizationId,
+    required String farmId,
+    required String taskId,
+    required String userId,
+    required String comment,
+    this.quantityNote = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       organizationId = Value(organizationId),
+       farmId = Value(farmId),
+       taskId = Value(taskId),
+       userId = Value(userId),
+       comment = Value(comment),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<TaskReportDraftRow> custom({
+    Expression<String>? id,
+    Expression<String>? organizationId,
+    Expression<String>? farmId,
+    Expression<String>? taskId,
+    Expression<String>? userId,
+    Expression<String>? comment,
+    Expression<String>? quantityNote,
+    Expression<String>? syncStatus,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (organizationId != null) 'organization_id': organizationId,
+      if (farmId != null) 'farm_id': farmId,
+      if (taskId != null) 'task_id': taskId,
+      if (userId != null) 'user_id': userId,
+      if (comment != null) 'comment': comment,
+      if (quantityNote != null) 'quantity_note': quantityNote,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TaskReportDraftsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? organizationId,
+    Value<String>? farmId,
+    Value<String>? taskId,
+    Value<String>? userId,
+    Value<String>? comment,
+    Value<String?>? quantityNote,
+    Value<String>? syncStatus,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return TaskReportDraftsCompanion(
+      id: id ?? this.id,
+      organizationId: organizationId ?? this.organizationId,
+      farmId: farmId ?? this.farmId,
+      taskId: taskId ?? this.taskId,
+      userId: userId ?? this.userId,
+      comment: comment ?? this.comment,
+      quantityNote: quantityNote ?? this.quantityNote,
+      syncStatus: syncStatus ?? this.syncStatus,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (organizationId.present) {
+      map['organization_id'] = Variable<String>(organizationId.value);
+    }
+    if (farmId.present) {
+      map['farm_id'] = Variable<String>(farmId.value);
+    }
+    if (taskId.present) {
+      map['task_id'] = Variable<String>(taskId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (comment.present) {
+      map['comment'] = Variable<String>(comment.value);
+    }
+    if (quantityNote.present) {
+      map['quantity_note'] = Variable<String>(quantityNote.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TaskReportDraftsCompanion(')
+          ..write('id: $id, ')
+          ..write('organizationId: $organizationId, ')
+          ..write('farmId: $farmId, ')
+          ..write('taskId: $taskId, ')
+          ..write('userId: $userId, ')
+          ..write('comment: $comment, ')
+          ..write('quantityNote: $quantityNote, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PendingTaskReportPhotosTable extends PendingTaskReportPhotos
+    with TableInfo<$PendingTaskReportPhotosTable, PendingTaskReportPhotoRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PendingTaskReportPhotosTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _draftIdMeta = const VerificationMeta('draftId');
+  @override
+  late final GeneratedColumn<String> draftId = GeneratedColumn<String>(
+    'draft_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('REFERENCES task_report_drafts (id) ON DELETE CASCADE'),
+  );
+  static const VerificationMeta _organizationIdMeta = const VerificationMeta('organizationId');
+  @override
+  late final GeneratedColumn<String> organizationId = GeneratedColumn<String>(
+    'organization_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _farmIdMeta = const VerificationMeta('farmId');
+  @override
+  late final GeneratedColumn<String> farmId = GeneratedColumn<String>(
+    'farm_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _taskIdMeta = const VerificationMeta('taskId');
+  @override
+  late final GeneratedColumn<String> taskId = GeneratedColumn<String>(
+    'task_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta('fileName');
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta('mimeType');
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta('sizeBytes');
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bytesMeta = const VerificationMeta('bytes');
+  @override
+  late final GeneratedColumn<Uint8List> bytes = GeneratedColumn<Uint8List>(
+    'bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uploadStatusMeta = const VerificationMeta('uploadStatus');
+  @override
+  late final GeneratedColumn<String> uploadStatus = GeneratedColumn<String>(
+    'upload_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending_upload'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    draftId,
+    organizationId,
+    farmId,
+    taskId,
+    userId,
+    fileName,
+    mimeType,
+    sizeBytes,
+    bytes,
+    uploadStatus,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pending_task_report_photos';
+  @override
+  VerificationContext validateIntegrity(Insertable<PendingTaskReportPhotoRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('draft_id')) {
+      context.handle(_draftIdMeta, draftId.isAcceptableOrUnknown(data['draft_id']!, _draftIdMeta));
+    } else if (isInserting) {
+      context.missing(_draftIdMeta);
+    }
+    if (data.containsKey('organization_id')) {
+      context.handle(
+        _organizationIdMeta,
+        organizationId.isAcceptableOrUnknown(data['organization_id']!, _organizationIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_organizationIdMeta);
+    }
+    if (data.containsKey('farm_id')) {
+      context.handle(_farmIdMeta, farmId.isAcceptableOrUnknown(data['farm_id']!, _farmIdMeta));
+    } else if (isInserting) {
+      context.missing(_farmIdMeta);
+    }
+    if (data.containsKey('task_id')) {
+      context.handle(_taskIdMeta, taskId.isAcceptableOrUnknown(data['task_id']!, _taskIdMeta));
+    } else if (isInserting) {
+      context.missing(_taskIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(_userIdMeta, userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(_fileNameMeta, fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta));
+    } else if (isInserting) {
+      context.missing(_fileNameMeta);
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(_mimeTypeMeta, mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta));
+    } else if (isInserting) {
+      context.missing(_mimeTypeMeta);
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(_sizeBytesMeta, sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta));
+    } else if (isInserting) {
+      context.missing(_sizeBytesMeta);
+    }
+    if (data.containsKey('bytes')) {
+      context.handle(_bytesMeta, bytes.isAcceptableOrUnknown(data['bytes']!, _bytesMeta));
+    } else if (isInserting) {
+      context.missing(_bytesMeta);
+    }
+    if (data.containsKey('upload_status')) {
+      context.handle(_uploadStatusMeta, uploadStatus.isAcceptableOrUnknown(data['upload_status']!, _uploadStatusMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PendingTaskReportPhotoRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PendingTaskReportPhotoRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      draftId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}draft_id'])!,
+      organizationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}organization_id'],
+      )!,
+      farmId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}farm_id'])!,
+      taskId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}task_id'])!,
+      userId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}user_id'])!,
+      fileName: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}file_name'])!,
+      mimeType: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}mime_type'])!,
+      sizeBytes: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}size_bytes'])!,
+      bytes: attachedDatabase.typeMapping.read(DriftSqlType.blob, data['${effectivePrefix}bytes'])!,
+      uploadStatus: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}upload_status'])!,
+      createdAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+    );
+  }
+
+  @override
+  $PendingTaskReportPhotosTable createAlias(String alias) {
+    return $PendingTaskReportPhotosTable(attachedDatabase, alias);
+  }
+}
+
+class PendingTaskReportPhotoRow extends DataClass implements Insertable<PendingTaskReportPhotoRow> {
+  final String id;
+  final String draftId;
+  final String organizationId;
+  final String farmId;
+  final String taskId;
+  final String userId;
+  final String fileName;
+  final String mimeType;
+  final int sizeBytes;
+  final Uint8List bytes;
+  final String uploadStatus;
+  final DateTime createdAt;
+  const PendingTaskReportPhotoRow({
+    required this.id,
+    required this.draftId,
+    required this.organizationId,
+    required this.farmId,
+    required this.taskId,
+    required this.userId,
+    required this.fileName,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.bytes,
+    required this.uploadStatus,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['draft_id'] = Variable<String>(draftId);
+    map['organization_id'] = Variable<String>(organizationId);
+    map['farm_id'] = Variable<String>(farmId);
+    map['task_id'] = Variable<String>(taskId);
+    map['user_id'] = Variable<String>(userId);
+    map['file_name'] = Variable<String>(fileName);
+    map['mime_type'] = Variable<String>(mimeType);
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    map['bytes'] = Variable<Uint8List>(bytes);
+    map['upload_status'] = Variable<String>(uploadStatus);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  PendingTaskReportPhotosCompanion toCompanion(bool nullToAbsent) {
+    return PendingTaskReportPhotosCompanion(
+      id: Value(id),
+      draftId: Value(draftId),
+      organizationId: Value(organizationId),
+      farmId: Value(farmId),
+      taskId: Value(taskId),
+      userId: Value(userId),
+      fileName: Value(fileName),
+      mimeType: Value(mimeType),
+      sizeBytes: Value(sizeBytes),
+      bytes: Value(bytes),
+      uploadStatus: Value(uploadStatus),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory PendingTaskReportPhotoRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PendingTaskReportPhotoRow(
+      id: serializer.fromJson<String>(json['id']),
+      draftId: serializer.fromJson<String>(json['draftId']),
+      organizationId: serializer.fromJson<String>(json['organizationId']),
+      farmId: serializer.fromJson<String>(json['farmId']),
+      taskId: serializer.fromJson<String>(json['taskId']),
+      userId: serializer.fromJson<String>(json['userId']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      mimeType: serializer.fromJson<String>(json['mimeType']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+      bytes: serializer.fromJson<Uint8List>(json['bytes']),
+      uploadStatus: serializer.fromJson<String>(json['uploadStatus']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'draftId': serializer.toJson<String>(draftId),
+      'organizationId': serializer.toJson<String>(organizationId),
+      'farmId': serializer.toJson<String>(farmId),
+      'taskId': serializer.toJson<String>(taskId),
+      'userId': serializer.toJson<String>(userId),
+      'fileName': serializer.toJson<String>(fileName),
+      'mimeType': serializer.toJson<String>(mimeType),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+      'bytes': serializer.toJson<Uint8List>(bytes),
+      'uploadStatus': serializer.toJson<String>(uploadStatus),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  PendingTaskReportPhotoRow copyWith({
+    String? id,
+    String? draftId,
+    String? organizationId,
+    String? farmId,
+    String? taskId,
+    String? userId,
+    String? fileName,
+    String? mimeType,
+    int? sizeBytes,
+    Uint8List? bytes,
+    String? uploadStatus,
+    DateTime? createdAt,
+  }) => PendingTaskReportPhotoRow(
+    id: id ?? this.id,
+    draftId: draftId ?? this.draftId,
+    organizationId: organizationId ?? this.organizationId,
+    farmId: farmId ?? this.farmId,
+    taskId: taskId ?? this.taskId,
+    userId: userId ?? this.userId,
+    fileName: fileName ?? this.fileName,
+    mimeType: mimeType ?? this.mimeType,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    bytes: bytes ?? this.bytes,
+    uploadStatus: uploadStatus ?? this.uploadStatus,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  PendingTaskReportPhotoRow copyWithCompanion(PendingTaskReportPhotosCompanion data) {
+    return PendingTaskReportPhotoRow(
+      id: data.id.present ? data.id.value : this.id,
+      draftId: data.draftId.present ? data.draftId.value : this.draftId,
+      organizationId: data.organizationId.present ? data.organizationId.value : this.organizationId,
+      farmId: data.farmId.present ? data.farmId.value : this.farmId,
+      taskId: data.taskId.present ? data.taskId.value : this.taskId,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      uploadStatus: data.uploadStatus.present ? data.uploadStatus.value : this.uploadStatus,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingTaskReportPhotoRow(')
+          ..write('id: $id, ')
+          ..write('draftId: $draftId, ')
+          ..write('organizationId: $organizationId, ')
+          ..write('farmId: $farmId, ')
+          ..write('taskId: $taskId, ')
+          ..write('userId: $userId, ')
+          ..write('fileName: $fileName, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('bytes: $bytes, ')
+          ..write('uploadStatus: $uploadStatus, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    draftId,
+    organizationId,
+    farmId,
+    taskId,
+    userId,
+    fileName,
+    mimeType,
+    sizeBytes,
+    $driftBlobEquality.hash(bytes),
+    uploadStatus,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PendingTaskReportPhotoRow &&
+          other.id == this.id &&
+          other.draftId == this.draftId &&
+          other.organizationId == this.organizationId &&
+          other.farmId == this.farmId &&
+          other.taskId == this.taskId &&
+          other.userId == this.userId &&
+          other.fileName == this.fileName &&
+          other.mimeType == this.mimeType &&
+          other.sizeBytes == this.sizeBytes &&
+          $driftBlobEquality.equals(other.bytes, this.bytes) &&
+          other.uploadStatus == this.uploadStatus &&
+          other.createdAt == this.createdAt);
+}
+
+class PendingTaskReportPhotosCompanion extends UpdateCompanion<PendingTaskReportPhotoRow> {
+  final Value<String> id;
+  final Value<String> draftId;
+  final Value<String> organizationId;
+  final Value<String> farmId;
+  final Value<String> taskId;
+  final Value<String> userId;
+  final Value<String> fileName;
+  final Value<String> mimeType;
+  final Value<int> sizeBytes;
+  final Value<Uint8List> bytes;
+  final Value<String> uploadStatus;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const PendingTaskReportPhotosCompanion({
+    this.id = const Value.absent(),
+    this.draftId = const Value.absent(),
+    this.organizationId = const Value.absent(),
+    this.farmId = const Value.absent(),
+    this.taskId = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.bytes = const Value.absent(),
+    this.uploadStatus = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PendingTaskReportPhotosCompanion.insert({
+    required String id,
+    required String draftId,
+    required String organizationId,
+    required String farmId,
+    required String taskId,
+    required String userId,
+    required String fileName,
+    required String mimeType,
+    required int sizeBytes,
+    required Uint8List bytes,
+    this.uploadStatus = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       draftId = Value(draftId),
+       organizationId = Value(organizationId),
+       farmId = Value(farmId),
+       taskId = Value(taskId),
+       userId = Value(userId),
+       fileName = Value(fileName),
+       mimeType = Value(mimeType),
+       sizeBytes = Value(sizeBytes),
+       bytes = Value(bytes),
+       createdAt = Value(createdAt);
+  static Insertable<PendingTaskReportPhotoRow> custom({
+    Expression<String>? id,
+    Expression<String>? draftId,
+    Expression<String>? organizationId,
+    Expression<String>? farmId,
+    Expression<String>? taskId,
+    Expression<String>? userId,
+    Expression<String>? fileName,
+    Expression<String>? mimeType,
+    Expression<int>? sizeBytes,
+    Expression<Uint8List>? bytes,
+    Expression<String>? uploadStatus,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (draftId != null) 'draft_id': draftId,
+      if (organizationId != null) 'organization_id': organizationId,
+      if (farmId != null) 'farm_id': farmId,
+      if (taskId != null) 'task_id': taskId,
+      if (userId != null) 'user_id': userId,
+      if (fileName != null) 'file_name': fileName,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (bytes != null) 'bytes': bytes,
+      if (uploadStatus != null) 'upload_status': uploadStatus,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PendingTaskReportPhotosCompanion copyWith({
+    Value<String>? id,
+    Value<String>? draftId,
+    Value<String>? organizationId,
+    Value<String>? farmId,
+    Value<String>? taskId,
+    Value<String>? userId,
+    Value<String>? fileName,
+    Value<String>? mimeType,
+    Value<int>? sizeBytes,
+    Value<Uint8List>? bytes,
+    Value<String>? uploadStatus,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return PendingTaskReportPhotosCompanion(
+      id: id ?? this.id,
+      draftId: draftId ?? this.draftId,
+      organizationId: organizationId ?? this.organizationId,
+      farmId: farmId ?? this.farmId,
+      taskId: taskId ?? this.taskId,
+      userId: userId ?? this.userId,
+      fileName: fileName ?? this.fileName,
+      mimeType: mimeType ?? this.mimeType,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      bytes: bytes ?? this.bytes,
+      uploadStatus: uploadStatus ?? this.uploadStatus,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (draftId.present) {
+      map['draft_id'] = Variable<String>(draftId.value);
+    }
+    if (organizationId.present) {
+      map['organization_id'] = Variable<String>(organizationId.value);
+    }
+    if (farmId.present) {
+      map['farm_id'] = Variable<String>(farmId.value);
+    }
+    if (taskId.present) {
+      map['task_id'] = Variable<String>(taskId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (bytes.present) {
+      map['bytes'] = Variable<Uint8List>(bytes.value);
+    }
+    if (uploadStatus.present) {
+      map['upload_status'] = Variable<String>(uploadStatus.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingTaskReportPhotosCompanion(')
+          ..write('id: $id, ')
+          ..write('draftId: $draftId, ')
+          ..write('organizationId: $organizationId, ')
+          ..write('farmId: $farmId, ')
+          ..write('taskId: $taskId, ')
+          ..write('userId: $userId, ')
+          ..write('fileName: $fileName, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('bytes: $bytes, ')
+          ..write('uploadStatus: $uploadStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$LocalDatabase extends GeneratedDatabase {
   _$LocalDatabase(QueryExecutor e) : super(e);
   $LocalDatabaseManager get managers => $LocalDatabaseManager(this);
   late final $StorageProbesTable storageProbes = $StorageProbesTable(this);
+  late final $TaskReportDraftsTable taskReportDrafts = $TaskReportDraftsTable(this);
+  late final $PendingTaskReportPhotosTable pendingTaskReportPhotos = $PendingTaskReportPhotosTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [storageProbes];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [storageProbes, taskReportDrafts, pendingTaskReportPhotos];
+  @override
+  StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('task_report_drafts', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('pending_task_report_photos', kind: UpdateKind.delete)],
+    ),
+  ]);
 }
 
 typedef $$StorageProbesTableCreateCompanionBuilder =
@@ -320,9 +1464,690 @@ typedef $$StorageProbesTableProcessedTableManager =
       StorageProbe,
       PrefetchHooks Function()
     >;
+typedef $$TaskReportDraftsTableCreateCompanionBuilder =
+    TaskReportDraftsCompanion Function({
+      required String id,
+      required String organizationId,
+      required String farmId,
+      required String taskId,
+      required String userId,
+      required String comment,
+      Value<String?> quantityNote,
+      Value<String> syncStatus,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$TaskReportDraftsTableUpdateCompanionBuilder =
+    TaskReportDraftsCompanion Function({
+      Value<String> id,
+      Value<String> organizationId,
+      Value<String> farmId,
+      Value<String> taskId,
+      Value<String> userId,
+      Value<String> comment,
+      Value<String?> quantityNote,
+      Value<String> syncStatus,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+final class $$TaskReportDraftsTableReferences
+    extends BaseReferences<_$LocalDatabase, $TaskReportDraftsTable, TaskReportDraftRow> {
+  $$TaskReportDraftsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$PendingTaskReportPhotosTable, List<PendingTaskReportPhotoRow>>
+  _pendingTaskReportPhotosRefsTable(_$LocalDatabase db) => MultiTypedResultKey.fromTable(
+    db.pendingTaskReportPhotos,
+    aliasName: 'task_report_drafts__id__pending_task_report_photos__draft_id',
+  );
+
+  $$PendingTaskReportPhotosTableProcessedTableManager get pendingTaskReportPhotosRefs {
+    final manager = $$PendingTaskReportPhotosTableTableManager(
+      $_db,
+      $_db.pendingTaskReportPhotos,
+    ).filter((f) => f.draftId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_pendingTaskReportPhotosRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
+}
+
+class $$TaskReportDraftsTableFilterComposer extends Composer<_$LocalDatabase, $TaskReportDraftsTable> {
+  $$TaskReportDraftsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get organizationId =>
+      $composableBuilder(column: $table.organizationId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get farmId =>
+      $composableBuilder(column: $table.farmId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get taskId =>
+      $composableBuilder(column: $table.taskId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get comment =>
+      $composableBuilder(column: $table.comment, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get quantityNote =>
+      $composableBuilder(column: $table.quantityNote, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncStatus =>
+      $composableBuilder(column: $table.syncStatus, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  Expression<bool> pendingTaskReportPhotosRefs(
+    Expression<bool> Function($$PendingTaskReportPhotosTableFilterComposer f) f,
+  ) {
+    final $$PendingTaskReportPhotosTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.pendingTaskReportPhotos,
+      getReferencedColumn: (t) => t.draftId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$PendingTaskReportPhotosTableFilterComposer(
+            $db: $db,
+            $table: $db.pendingTaskReportPhotos,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$TaskReportDraftsTableOrderingComposer extends Composer<_$LocalDatabase, $TaskReportDraftsTable> {
+  $$TaskReportDraftsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get organizationId =>
+      $composableBuilder(column: $table.organizationId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get farmId =>
+      $composableBuilder(column: $table.farmId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get taskId =>
+      $composableBuilder(column: $table.taskId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get comment =>
+      $composableBuilder(column: $table.comment, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get quantityNote =>
+      $composableBuilder(column: $table.quantityNote, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncStatus =>
+      $composableBuilder(column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$TaskReportDraftsTableAnnotationComposer extends Composer<_$LocalDatabase, $TaskReportDraftsTable> {
+  $$TaskReportDraftsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get organizationId =>
+      $composableBuilder(column: $table.organizationId, builder: (column) => column);
+
+  GeneratedColumn<String> get farmId => $composableBuilder(column: $table.farmId, builder: (column) => column);
+
+  GeneratedColumn<String> get taskId => $composableBuilder(column: $table.taskId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId => $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get comment => $composableBuilder(column: $table.comment, builder: (column) => column);
+
+  GeneratedColumn<String> get quantityNote =>
+      $composableBuilder(column: $table.quantityNote, builder: (column) => column);
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(column: $table.syncStatus, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt => $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt => $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  Expression<T> pendingTaskReportPhotosRefs<T extends Object>(
+    Expression<T> Function($$PendingTaskReportPhotosTableAnnotationComposer a) f,
+  ) {
+    final $$PendingTaskReportPhotosTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.pendingTaskReportPhotos,
+      getReferencedColumn: (t) => t.draftId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$PendingTaskReportPhotosTableAnnotationComposer(
+            $db: $db,
+            $table: $db.pendingTaskReportPhotos,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$TaskReportDraftsTableTableManager
+    extends
+        RootTableManager<
+          _$LocalDatabase,
+          $TaskReportDraftsTable,
+          TaskReportDraftRow,
+          $$TaskReportDraftsTableFilterComposer,
+          $$TaskReportDraftsTableOrderingComposer,
+          $$TaskReportDraftsTableAnnotationComposer,
+          $$TaskReportDraftsTableCreateCompanionBuilder,
+          $$TaskReportDraftsTableUpdateCompanionBuilder,
+          (TaskReportDraftRow, $$TaskReportDraftsTableReferences),
+          TaskReportDraftRow,
+          PrefetchHooks Function({bool pendingTaskReportPhotosRefs})
+        > {
+  $$TaskReportDraftsTableTableManager(_$LocalDatabase db, $TaskReportDraftsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$TaskReportDraftsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$TaskReportDraftsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$TaskReportDraftsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> organizationId = const Value.absent(),
+                Value<String> farmId = const Value.absent(),
+                Value<String> taskId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> comment = const Value.absent(),
+                Value<String?> quantityNote = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TaskReportDraftsCompanion(
+                id: id,
+                organizationId: organizationId,
+                farmId: farmId,
+                taskId: taskId,
+                userId: userId,
+                comment: comment,
+                quantityNote: quantityNote,
+                syncStatus: syncStatus,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String organizationId,
+                required String farmId,
+                required String taskId,
+                required String userId,
+                required String comment,
+                Value<String?> quantityNote = const Value.absent(),
+                Value<String> syncStatus = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TaskReportDraftsCompanion.insert(
+                id: id,
+                organizationId: organizationId,
+                farmId: farmId,
+                taskId: taskId,
+                userId: userId,
+                comment: comment,
+                quantityNote: quantityNote,
+                syncStatus: syncStatus,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) =>
+              p0.map((e) => (e.readTable(table), $$TaskReportDraftsTableReferences(db, table, e))).toList(),
+          prefetchHooksCallback: ({pendingTaskReportPhotosRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (pendingTaskReportPhotosRefs) db.pendingTaskReportPhotos],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (pendingTaskReportPhotosRefs)
+                    await $_getPrefetchedData<TaskReportDraftRow, $TaskReportDraftsTable, PendingTaskReportPhotoRow>(
+                      currentTable: table,
+                      referencedTable: $$TaskReportDraftsTableReferences._pendingTaskReportPhotosRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$TaskReportDraftsTableReferences(db, table, p0).pendingTaskReportPhotosRefs,
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where((e) => e.draftId == item.id),
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TaskReportDraftsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$LocalDatabase,
+      $TaskReportDraftsTable,
+      TaskReportDraftRow,
+      $$TaskReportDraftsTableFilterComposer,
+      $$TaskReportDraftsTableOrderingComposer,
+      $$TaskReportDraftsTableAnnotationComposer,
+      $$TaskReportDraftsTableCreateCompanionBuilder,
+      $$TaskReportDraftsTableUpdateCompanionBuilder,
+      (TaskReportDraftRow, $$TaskReportDraftsTableReferences),
+      TaskReportDraftRow,
+      PrefetchHooks Function({bool pendingTaskReportPhotosRefs})
+    >;
+typedef $$PendingTaskReportPhotosTableCreateCompanionBuilder =
+    PendingTaskReportPhotosCompanion Function({
+      required String id,
+      required String draftId,
+      required String organizationId,
+      required String farmId,
+      required String taskId,
+      required String userId,
+      required String fileName,
+      required String mimeType,
+      required int sizeBytes,
+      required Uint8List bytes,
+      Value<String> uploadStatus,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$PendingTaskReportPhotosTableUpdateCompanionBuilder =
+    PendingTaskReportPhotosCompanion Function({
+      Value<String> id,
+      Value<String> draftId,
+      Value<String> organizationId,
+      Value<String> farmId,
+      Value<String> taskId,
+      Value<String> userId,
+      Value<String> fileName,
+      Value<String> mimeType,
+      Value<int> sizeBytes,
+      Value<Uint8List> bytes,
+      Value<String> uploadStatus,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$PendingTaskReportPhotosTableReferences
+    extends BaseReferences<_$LocalDatabase, $PendingTaskReportPhotosTable, PendingTaskReportPhotoRow> {
+  $$PendingTaskReportPhotosTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $TaskReportDraftsTable _draftIdTable(_$LocalDatabase db) =>
+      db.taskReportDrafts.createAlias('pending_task_report_photos__draft_id__task_report_drafts__id');
+
+  $$TaskReportDraftsTableProcessedTableManager get draftId {
+    final $_column = $_itemColumn<String>('draft_id')!;
+
+    final manager = $$TaskReportDraftsTableTableManager(
+      $_db,
+      $_db.taskReportDrafts,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_draftIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$PendingTaskReportPhotosTableFilterComposer extends Composer<_$LocalDatabase, $PendingTaskReportPhotosTable> {
+  $$PendingTaskReportPhotosTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get organizationId =>
+      $composableBuilder(column: $table.organizationId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get farmId =>
+      $composableBuilder(column: $table.farmId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get taskId =>
+      $composableBuilder(column: $table.taskId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<Uint8List> get bytes =>
+      $composableBuilder(column: $table.bytes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get uploadStatus =>
+      $composableBuilder(column: $table.uploadStatus, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  $$TaskReportDraftsTableFilterComposer get draftId {
+    final $$TaskReportDraftsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.draftId,
+      referencedTable: $db.taskReportDrafts,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TaskReportDraftsTableFilterComposer(
+            $db: $db,
+            $table: $db.taskReportDrafts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PendingTaskReportPhotosTableOrderingComposer extends Composer<_$LocalDatabase, $PendingTaskReportPhotosTable> {
+  $$PendingTaskReportPhotosTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get organizationId =>
+      $composableBuilder(column: $table.organizationId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get farmId =>
+      $composableBuilder(column: $table.farmId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get taskId =>
+      $composableBuilder(column: $table.taskId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<Uint8List> get bytes =>
+      $composableBuilder(column: $table.bytes, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get uploadStatus =>
+      $composableBuilder(column: $table.uploadStatus, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  $$TaskReportDraftsTableOrderingComposer get draftId {
+    final $$TaskReportDraftsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.draftId,
+      referencedTable: $db.taskReportDrafts,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TaskReportDraftsTableOrderingComposer(
+            $db: $db,
+            $table: $db.taskReportDrafts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PendingTaskReportPhotosTableAnnotationComposer
+    extends Composer<_$LocalDatabase, $PendingTaskReportPhotosTable> {
+  $$PendingTaskReportPhotosTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get organizationId =>
+      $composableBuilder(column: $table.organizationId, builder: (column) => column);
+
+  GeneratedColumn<String> get farmId => $composableBuilder(column: $table.farmId, builder: (column) => column);
+
+  GeneratedColumn<String> get taskId => $composableBuilder(column: $table.taskId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId => $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName => $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<String> get mimeType => $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes => $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get bytes => $composableBuilder(column: $table.bytes, builder: (column) => column);
+
+  GeneratedColumn<String> get uploadStatus =>
+      $composableBuilder(column: $table.uploadStatus, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt => $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$TaskReportDraftsTableAnnotationComposer get draftId {
+    final $$TaskReportDraftsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.draftId,
+      referencedTable: $db.taskReportDrafts,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TaskReportDraftsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.taskReportDrafts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PendingTaskReportPhotosTableTableManager
+    extends
+        RootTableManager<
+          _$LocalDatabase,
+          $PendingTaskReportPhotosTable,
+          PendingTaskReportPhotoRow,
+          $$PendingTaskReportPhotosTableFilterComposer,
+          $$PendingTaskReportPhotosTableOrderingComposer,
+          $$PendingTaskReportPhotosTableAnnotationComposer,
+          $$PendingTaskReportPhotosTableCreateCompanionBuilder,
+          $$PendingTaskReportPhotosTableUpdateCompanionBuilder,
+          (PendingTaskReportPhotoRow, $$PendingTaskReportPhotosTableReferences),
+          PendingTaskReportPhotoRow,
+          PrefetchHooks Function({bool draftId})
+        > {
+  $$PendingTaskReportPhotosTableTableManager(_$LocalDatabase db, $PendingTaskReportPhotosTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$PendingTaskReportPhotosTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$PendingTaskReportPhotosTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$PendingTaskReportPhotosTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> draftId = const Value.absent(),
+                Value<String> organizationId = const Value.absent(),
+                Value<String> farmId = const Value.absent(),
+                Value<String> taskId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<Uint8List> bytes = const Value.absent(),
+                Value<String> uploadStatus = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PendingTaskReportPhotosCompanion(
+                id: id,
+                draftId: draftId,
+                organizationId: organizationId,
+                farmId: farmId,
+                taskId: taskId,
+                userId: userId,
+                fileName: fileName,
+                mimeType: mimeType,
+                sizeBytes: sizeBytes,
+                bytes: bytes,
+                uploadStatus: uploadStatus,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String draftId,
+                required String organizationId,
+                required String farmId,
+                required String taskId,
+                required String userId,
+                required String fileName,
+                required String mimeType,
+                required int sizeBytes,
+                required Uint8List bytes,
+                Value<String> uploadStatus = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => PendingTaskReportPhotosCompanion.insert(
+                id: id,
+                draftId: draftId,
+                organizationId: organizationId,
+                farmId: farmId,
+                taskId: taskId,
+                userId: userId,
+                fileName: fileName,
+                mimeType: mimeType,
+                sizeBytes: sizeBytes,
+                bytes: bytes,
+                uploadStatus: uploadStatus,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) =>
+              p0.map((e) => (e.readTable(table), $$PendingTaskReportPhotosTableReferences(db, table, e))).toList(),
+          prefetchHooksCallback: ({draftId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (draftId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.draftId,
+                                referencedTable: $$PendingTaskReportPhotosTableReferences._draftIdTable(db),
+                                referencedColumn: $$PendingTaskReportPhotosTableReferences._draftIdTable(db).id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$PendingTaskReportPhotosTableProcessedTableManager =
+    ProcessedTableManager<
+      _$LocalDatabase,
+      $PendingTaskReportPhotosTable,
+      PendingTaskReportPhotoRow,
+      $$PendingTaskReportPhotosTableFilterComposer,
+      $$PendingTaskReportPhotosTableOrderingComposer,
+      $$PendingTaskReportPhotosTableAnnotationComposer,
+      $$PendingTaskReportPhotosTableCreateCompanionBuilder,
+      $$PendingTaskReportPhotosTableUpdateCompanionBuilder,
+      (PendingTaskReportPhotoRow, $$PendingTaskReportPhotosTableReferences),
+      PendingTaskReportPhotoRow,
+      PrefetchHooks Function({bool draftId})
+    >;
 
 class $LocalDatabaseManager {
   final _$LocalDatabase _db;
   $LocalDatabaseManager(this._db);
   $$StorageProbesTableTableManager get storageProbes => $$StorageProbesTableTableManager(_db, _db.storageProbes);
+  $$TaskReportDraftsTableTableManager get taskReportDrafts =>
+      $$TaskReportDraftsTableTableManager(_db, _db.taskReportDrafts);
+  $$PendingTaskReportPhotosTableTableManager get pendingTaskReportPhotos =>
+      $$PendingTaskReportPhotosTableTableManager(_db, _db.pendingTaskReportPhotos);
 }

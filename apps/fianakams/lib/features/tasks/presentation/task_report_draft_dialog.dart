@@ -1,0 +1,399 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/theme.dart';
+import '../../../core/domain/local_time.dart';
+import '../../../core/errors/app_failure.dart';
+import '../../../core/ui/status_badge.dart';
+import '../../farms/presentation/farm_providers.dart';
+import '../../organization/presentation/organization_providers.dart';
+import '../domain/task_item.dart';
+import '../domain/task_report_draft.dart';
+import 'task_report_drafts_providers.dart';
+
+/// Ouvre la saisie locale d'un brouillon de compte rendu et de ses photos fictives
+/// pour la personne effectivement assignée à la tâche. Aucun appel réseau n'est effectué.
+///
+/// Un [initialDraft] appartenant à un autre compte, une autre entreprise, une autre ferme
+/// ou une autre tâche est ignoré afin de ne jamais importer des données hors périmètre.
+Future<void> showTaskReportDraftDialog(
+  BuildContext context, {
+  required TaskItem task,
+  required String userId,
+  TaskReportDraft? initialDraft,
+}) {
+  if (!canEditTaskReportDraft(task: task, currentUserId: userId)) return Future.value();
+  final scopedDraft = initialDraft != null && initialDraft.matchesScope(task: task, userId: userId)
+      ? initialDraft
+      : null;
+  return showDialog<void>(
+    context: context,
+    builder: (context) => _TaskReportDraftDialog(task: task, userId: userId, initialDraft: scopedDraft),
+  );
+}
+
+class _TaskReportDraftDialog extends ConsumerStatefulWidget {
+  const _TaskReportDraftDialog({required this.task, required this.userId, this.initialDraft});
+
+  final TaskItem task;
+  final String userId;
+  final TaskReportDraft? initialDraft;
+
+  @override
+  ConsumerState<_TaskReportDraftDialog> createState() => _TaskReportDraftDialogState();
+}
+
+class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> {
+  late final TextEditingController _comment;
+  late final TextEditingController _quantity;
+  late List<PendingTaskPhoto> _photos;
+  String? _error;
+  bool _saving = false;
+  bool _closingForScopeChange = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final draft = widget.initialDraft;
+    final validDraft = draft != null && draft.matchesScope(task: widget.task, userId: widget.userId) ? draft : null;
+    _comment = TextEditingController(text: validDraft?.comment ?? '');
+    _quantity = TextEditingController(text: validDraft?.quantityNote ?? '');
+    _photos = List<PendingTaskPhoto>.of(validDraft?.photos ?? const []);
+  }
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    _quantity.dispose();
+    super.dispose();
+  }
+
+  /// Vérifie que le compte, l'entreprise et la ferme de la tâche sont toujours le périmètre actif.
+  bool _isScopeStillActive() {
+    final activeUserId = ref.read(taskCurrentUserIdProvider);
+    if (activeUserId != widget.userId) return false;
+    final orgAsync = ref.read(currentOrganizationProvider);
+    if (orgAsync.isLoading || orgAsync.hasError || orgAsync.value?.organization.id != widget.task.organizationId) {
+      return false;
+    }
+    final scopeAsync = ref.read(farmScopeProvider);
+    final farms = scopeAsync.value?.farms;
+    if (scopeAsync.isLoading || scopeAsync.hasError || farms == null) return false;
+    return farms.any((f) => f.farm.id == widget.task.farmId);
+  }
+
+  void _closeIfScopeChanged() {
+    if (_closingForScopeChange || !mounted || _isScopeStillActive()) return;
+    _closingForScopeChange = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
+  Future<void> _addPhoto() async {
+    if (_saving || _photos.length >= taskReportMaxPhotosPerDraft) return;
+    if (!_isScopeStillActive()) {
+      _closeIfScopeChanged();
+      return;
+    }
+    setState(() => _error = null);
+    final picker = ref.read(taskPhotoPickerProvider);
+    final picked = await picker.pickPhoto(task: widget.task, nextIndex: _photos.length + 1);
+    if (!mounted || picked == null) return;
+    if (!_isScopeStillActive()) {
+      _closeIfScopeChanged();
+      return;
+    }
+    final validationError = validatePendingPhoto(
+      fileName: picked.fileName,
+      mimeType: picked.mimeType,
+      bytes: picked.bytes,
+    );
+    if (validationError != null) {
+      setState(() => _error = validationError);
+      return;
+    }
+    final photo = ref
+        .read(taskReportDraftsRepositoryProvider)
+        .createPendingPhoto(
+          fileName: picked.fileName,
+          mimeType: picked.mimeType,
+          bytes: picked.bytes,
+          now: ref.read(clockProvider)(),
+        );
+    setState(() => _photos = [..._photos, photo]);
+  }
+
+  void _removePhoto(String photoId) {
+    if (_saving) return;
+    if (!_isScopeStillActive()) {
+      _closeIfScopeChanged();
+      return;
+    }
+    setState(() {
+      _photos = _photos.where((p) => p.id != photoId).toList();
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (!_isScopeStillActive()) {
+      _closeIfScopeChanged();
+      return;
+    }
+    final fieldErrors = validateTaskReportDraftInput(
+      comment: _comment.text,
+      quantityNote: _quantity.text,
+      photos: _photos,
+    );
+    if (fieldErrors.isNotEmpty) {
+      setState(() => _error = fieldErrors.values.first.first);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      if (!_isScopeStillActive()) {
+        _closeIfScopeChanged();
+        return;
+      }
+      await ref
+          .read(taskReportDraftsRepositoryProvider)
+          .saveDraft(
+            task: widget.task,
+            userId: widget.userId,
+            comment: _comment.text,
+            quantityNote: _quantity.text,
+            photos: _photos,
+            now: ref.read(clockProvider)(),
+          );
+      ref.invalidate(taskReportDraftsProvider);
+      if (mounted) Navigator.of(context).pop();
+    } on ValidationFailure catch (error) {
+      if (!mounted) return;
+      final firstMessage = error.fieldErrors.values.expand((v) => v).firstOrNull;
+      setState(() {
+        _saving = false;
+        _error = firstMessage ?? error.message;
+      });
+    } on AppFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error.message;
+      });
+    }
+  }
+
+  Future<void> _delete() async {
+    if (_saving) return;
+    if (!_isScopeStillActive()) {
+      _closeIfScopeChanged();
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(taskReportDraftsRepositoryProvider).deleteDraft(task: widget.task, userId: widget.userId);
+      ref.invalidate(taskReportDraftsProvider);
+      if (mounted) Navigator.of(context).pop();
+    } on AppFailure catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(taskCurrentUserIdProvider, (_, _) => _closeIfScopeChanged());
+    ref.listen(currentOrganizationProvider, (_, _) => _closeIfScopeChanged());
+    ref.listen(farmScopeProvider, (_, _) => _closeIfScopeChanged());
+
+    final theme = Theme.of(context);
+    final canAddMore = !_saving && _photos.length < taskReportMaxPhotosPerDraft;
+    return AlertDialog(
+      key: const Key('task-report-draft-dialog'),
+      title: Text(widget.task.title),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FkStatusBadge(
+                key: const Key('task-report-local-status'),
+                label: TaskReportLocalStatus.localDraft.detailLabel,
+                tone: FkTone.warning,
+                icon: Icons.cloud_off_outlined,
+              ),
+              const SizedBox(height: FkSpacing.sm),
+              Text(
+                'Brouillon enregistré uniquement sur cet appareil pour votre compte. '
+                'Les photos jointes ici sont fictives, enregistrées sur l’appareil et non envoyées.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: FkSpacing.md),
+              TextField(
+                key: const Key('task-report-comment-field'),
+                controller: _comment,
+                enabled: !_saving,
+                minLines: 3,
+                maxLines: 5,
+                maxLength: taskReportCommentMaxLength,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Compte rendu',
+                  hintText: 'Décrire le travail réalisé ou les observations de terrain',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: FkSpacing.sm),
+              TextField(
+                key: const Key('task-report-quantity-field'),
+                controller: _quantity,
+                enabled: !_saving,
+                maxLength: taskReportQuantityMaxLength,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Quantité observée (facultatif)',
+                  hintText: 'Ex. 42 œufs, 2 sacs',
+                ),
+              ),
+              const SizedBox(height: FkSpacing.md),
+              Wrap(
+                spacing: FkSpacing.sm,
+                runSpacing: FkSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Photos fictives sur appareil (${_photos.length}/$taskReportMaxPhotosPerDraft)',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('task-report-add-photo'),
+                    onPressed: canAddMore ? _addPhoto : null,
+                    icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                    label: const Text('Joindre une photo fictive'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: FkSpacing.sm),
+              if (_photos.isEmpty)
+                Text('Aucune photo fictive enregistrée.', style: theme.textTheme.bodySmall)
+              else
+                Column(
+                  children: [
+                    for (final photo in _photos)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: FkSpacing.xs),
+                        child: Container(
+                          key: Key('task-report-photo-${photo.id}'),
+                          padding: const EdgeInsets.all(FkSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: FkColors.background,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: FkColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: Image.memory(
+                                  photo.bytes,
+                                  width: 36,
+                                  height: 36,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) =>
+                                      const Icon(Icons.photo_outlined, size: 28, color: FkColors.textMuted),
+                                ),
+                              ),
+                              const SizedBox(width: FkSpacing.sm),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      photo.fileName,
+                                      style: theme.textTheme.bodyMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Wrap(
+                                      spacing: FkSpacing.xs,
+                                      runSpacing: FkSpacing.xs,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          '${formatAttachmentSize(photo.sizeBytes)} · ${photo.mimeType}',
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                        FkStatusBadge(
+                                          label: photo.status.label,
+                                          tone: FkTone.warning,
+                                          icon: Icons.phone_android_outlined,
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                key: Key('task-report-remove-photo-${photo.id}'),
+                                tooltip: 'Retirer cette photo fictive',
+                                onPressed: _saving ? null : () => _removePhoto(photo.id),
+                                icon: const Icon(Icons.delete_outline, size: 20),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              if (_error != null) ...[
+                const SizedBox(height: FkSpacing.sm),
+                Text(
+                  _error!,
+                  key: const Key('task-report-error'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: FkColors.danger),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (widget.initialDraft != null)
+          TextButton(
+            key: const Key('task-report-delete'),
+            onPressed: _saving ? null : _delete,
+            style: TextButton.styleFrom(foregroundColor: FkColors.danger),
+            child: const Text('Supprimer le brouillon'),
+          ),
+        TextButton(
+          key: const Key('task-report-cancel'),
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Fermer'),
+        ),
+        FilledButton(
+          key: const Key('task-report-save'),
+          onPressed: _saving ? null : _save,
+          child: const Text('Enregistrer le brouillon local'),
+        ),
+      ],
+    );
+  }
+}
