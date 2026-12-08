@@ -4,6 +4,7 @@ import 'package:fianakams/core/config/app_config.dart';
 import 'package:fianakams/core/domain/local_time.dart';
 import 'package:fianakams/core/local/demo_identity.dart';
 import 'package:fianakams/core/local/fixture_data.dart';
+import 'package:fianakams/core/ui/formatters.dart';
 import 'package:fianakams/features/farms/presentation/farm_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -442,6 +443,33 @@ void main() {
       expect(find.text(neighbour), findsNothing);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('un dossier en paiement partiel affiche prix, acomptes vendeur, frais et total payé à l’admin', (
+    tester,
+  ) async {
+    await pumpApp(tester, size: desktop);
+    await goTo(tester, 'Acquisitions foncières');
+    final file = find.text('Terrain voisin Hautes Terres (démo)');
+    await tester.scrollUntilVisible(file, 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(file);
+    await tester.pumpAndSettle();
+
+    String money(int minor) => formatMoney(minor, currencyCode: 'XTS', decimals: 2);
+    expect(find.text('Vendeur partiellement payé'), findsOneWidget);
+    expect(find.text('Prix convenu'), findsOneWidget);
+    expect(find.text(money(1000000)), findsOneWidget);
+    expect(find.text('Payé au vendeur'), findsOneWidget);
+    expect(find.text('Reste au vendeur'), findsOneWidget);
+    expect(find.text(money(500000)), findsNWidgets(2));
+    expect(find.text('Frais payés'), findsOneWidget);
+    expect(find.text(money(80000)), findsWidgets);
+    expect(find.text('Total payé net'), findsOneWidget);
+    expect(find.text(money(580000)), findsOneWidget);
+    expect(find.text('Coût total engagé'), findsOneWidget);
+    expect(find.text(money(1080000)), findsOneWidget);
+    expect(find.text('Promesse de vente (fictive)'), findsOneWidget);
   });
 
   testWidgets('un dossier payé reste ouvert, avec son blocage et sa synthèse', (tester) async {
