@@ -23,20 +23,12 @@ Future<void> showTaskRecurrencePreviewDialog(
   if (!farm.isManager) return Future.value();
   return showDialog<void>(
     context: context,
-    builder: (context) => _TaskRecurrencePreviewDialog(
-      organizationId: organizationId,
-      farm: farm,
-      userId: userId,
-    ),
+    builder: (context) => _TaskRecurrencePreviewDialog(organizationId: organizationId, farm: farm, userId: userId),
   );
 }
 
 class _TaskRecurrencePreviewDialog extends ConsumerStatefulWidget {
-  const _TaskRecurrencePreviewDialog({
-    required this.organizationId,
-    required this.farm,
-    required this.userId,
-  });
+  const _TaskRecurrencePreviewDialog({required this.organizationId, required this.farm, required this.userId});
 
   final String organizationId;
   final MyFarm farm;
@@ -140,10 +132,7 @@ class _TaskRecurrencePreviewDialogState extends ConsumerState<_TaskRecurrencePre
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (previewAsync.hasError || previewAsync.value == null)
-                Text(
-                  'Aperçu indisponible pour cette ferme.',
-                  style: theme.textTheme.bodyMedium,
-                )
+                Text('Aperçu indisponible pour cette ferme.', style: theme.textTheme.bodyMedium)
               else
                 _PreviewBody(preview: previewAsync.value!),
             ],
@@ -188,10 +177,7 @@ class _PreviewBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          preview.title,
-          style: theme.textTheme.titleSmall,
-        ),
+        Text(preview.title, style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         Text(
           '${preview.farmName} · Fuseau ${preview.timezone}',
@@ -215,23 +201,12 @@ class _PreviewBody extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          formatLocalDate(occurrence.localDate),
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ),
-                      Text(
-                        occurrence.localDate,
-                        style: theme.textTheme.bodySmall?.copyWith(color: FkColors.textMuted),
-                      ),
+                      Expanded(child: Text(formatLocalDate(occurrence.localDate), style: theme.textTheme.titleSmall)),
+                      Text(occurrence.localDate, style: theme.textTheme.bodySmall?.copyWith(color: FkColors.textMuted)),
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    _noteFor(occurrence),
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  Text(_noteFor(occurrence), style: theme.textTheme.bodySmall),
                 ],
               ),
             ),

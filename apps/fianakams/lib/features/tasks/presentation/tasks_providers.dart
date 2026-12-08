@@ -39,24 +39,22 @@ typedef TaskRecurrencePreviewRequest = ({String organizationId, String farmId, i
 ///
 /// Verrouillé au mode `AppMode.local` avant tout accès au dépôt et invalidé dès que le profil,
 /// l'entreprise ou le périmètre de ferme change (`autoDispose` + dépendance au périmètre actif).
-final taskRecurrencePreviewProvider = FutureProvider.autoDispose.family<
-  TaskRecurrencePreview,
-  TaskRecurrencePreviewRequest
->((ref, request) async {
-  if (!ref.watch(canUseLocalRecurrencePreviewProvider)) {
-    throw const NotAvailableFailure('Aperçu disponible uniquement en mode local.');
-  }
-  ref.watch(demoUserProvider);
-  final organization = await ref.watch(currentOrganizationProvider.future);
-  final scope = await ref.watch(farmScopeProvider.future);
-  final singleFarm = scope.single;
-  if (organization.organization.id != request.organizationId ||
-      singleFarm == null ||
-      singleFarm.farm.id != request.farmId ||
-      !singleFarm.isManager) {
-    throw const PermissionFailure();
-  }
-  return ref
-      .watch(tasksRepositoryProvider)
-      .previewMonthlyRecurrence(request.organizationId, request.farmId, year: request.year);
-});
+final taskRecurrencePreviewProvider = FutureProvider.autoDispose
+    .family<TaskRecurrencePreview, TaskRecurrencePreviewRequest>((ref, request) async {
+      if (!ref.watch(canUseLocalRecurrencePreviewProvider)) {
+        throw const NotAvailableFailure('Aperçu disponible uniquement en mode local.');
+      }
+      ref.watch(demoUserProvider);
+      final organization = await ref.watch(currentOrganizationProvider.future);
+      final scope = await ref.watch(farmScopeProvider.future);
+      final singleFarm = scope.single;
+      if (organization.organization.id != request.organizationId ||
+          singleFarm == null ||
+          singleFarm.farm.id != request.farmId ||
+          !singleFarm.isManager) {
+        throw const PermissionFailure();
+      }
+      return ref
+          .watch(tasksRepositoryProvider)
+          .previewMonthlyRecurrence(request.organizationId, request.farmId, year: request.year);
+    });

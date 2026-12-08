@@ -122,10 +122,7 @@ void main() {
       expect(response['year'], 2026);
       expect(response['isLeapYear'], isFalse);
       expect(response['anchorDay'], 31);
-      expect(
-        occurrences.map((o) => o['localDate']).toList(),
-        ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30'],
-      );
+      expect(occurrences.map((o) => o['localDate']).toList(), ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
       expect(occurrences[1]['clamped'], isTrue);
       expect(occurrences[2]['clamped'], isFalse);
 
@@ -143,10 +140,7 @@ void main() {
 
       expect(response['year'], 2028);
       expect(response['isLeapYear'], isTrue);
-      expect(
-        occurrences.map((o) => o['localDate']).toList(),
-        ['2028-01-31', '2028-02-29', '2028-03-31', '2028-04-30'],
-      );
+      expect(occurrences.map((o) => o['localDate']).toList(), ['2028-01-31', '2028-02-29', '2028-03-31', '2028-04-30']);
       expect(occurrences[1]['clamped'], isTrue);
       expect(occurrences[2]['clamped'], isFalse);
     });
@@ -189,9 +183,7 @@ void main() {
       addTearDown(container.dispose);
 
       await expectLater(
-        container.read(
-          taskRecurrencePreviewProvider((organizationId: orgA, farmId: farmHt, year: 2026)).future,
-        ),
+        container.read(taskRecurrencePreviewProvider((organizationId: orgA, farmId: farmHt, year: 2026)).future),
         throwsA(isA<NotAvailableFailure>()),
       );
       expect(remoteSource.requestedPaths, isEmpty);
@@ -267,10 +259,7 @@ void main() {
       return container;
     }
 
-    for (final (label, size) in [
-      ('desktop', const Size(1280, 900)),
-      ('mobile', const Size(390, 844)),
-    ]) {
+    for (final (label, size) in [('desktop', const Size(1280, 900)), ('mobile', const Size(390, 844))]) {
       testWidgets('profil autorisé ($label) : affiche 28 févr. 2026, 29 févr. 2028 et retour au 31 mars', (
         tester,
       ) async {
@@ -303,60 +292,61 @@ void main() {
       });
     }
 
-    testWidgets('changement de profil pendant un chargement en cours : ferme le dialogue et ignore l’ancienne réponse', (
-      tester,
-    ) async {
-      final pendingPreview = Completer<Map<String, dynamic>>();
-      final localSource = LocalDataSource(
-        load: () async => testFixtures,
-        simulation: const LocalSimulation(),
-        latency: Duration.zero,
-      );
-      final delayedSource = _DelayedPreviewJsonSource(
-        LocalJsonSource(source: localSource, userId: adminA, clock: () => fixedNow),
-        pendingPreview,
-      );
+    testWidgets(
+      'changement de profil pendant un chargement en cours : ferme le dialogue et ignore l’ancienne réponse',
+      (tester) async {
+        final pendingPreview = Completer<Map<String, dynamic>>();
+        final localSource = LocalDataSource(
+          load: () async => testFixtures,
+          simulation: const LocalSimulation(),
+          latency: Duration.zero,
+        );
+        final delayedSource = _DelayedPreviewJsonSource(
+          LocalJsonSource(source: localSource, userId: adminA, clock: () => fixedNow),
+          pendingPreview,
+        );
 
-      final container = await pumpLocalTasksScreen(
-        tester,
-        userId: adminA,
-        extraOverrides: [
-          jsonSourceProvider.overrideWith((ref) {
-            final activeUser = ref.watch(demoUserProvider);
-            if (activeUser == adminA) return delayedSource;
-            return LocalJsonSource(source: localSource, userId: activeUser, clock: () => fixedNow);
-          }),
-        ],
-      );
+        final container = await pumpLocalTasksScreen(
+          tester,
+          userId: adminA,
+          extraOverrides: [
+            jsonSourceProvider.overrideWith((ref) {
+              final activeUser = ref.watch(demoUserProvider);
+              if (activeUser == adminA) return delayedSource;
+              return LocalJsonSource(source: localSource, userId: activeUser, clock: () => fixedNow);
+            }),
+          ],
+        );
 
-      await tester.tap(find.byKey(const Key('tasks-recurrence-preview-button')));
-      await tester.pump();
-      await tester.pump();
+        await tester.tap(find.byKey(const Key('tasks-recurrence-preview-button')));
+        await tester.pump();
+        await tester.pump();
 
-      expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(delayedSource.previewCalls, 1);
+        expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(delayedSource.previewCalls, 1);
 
-      // Changement de profil pendant que la requête d'aperçu est toujours en cours.
-      container.read(demoUserProvider.notifier).select(employeeHt);
-      await tester.pumpAndSettle();
+        // Changement de profil pendant que la requête d'aperçu est toujours en cours.
+        container.read(demoUserProvider.notifier).select(employeeHt);
+        await tester.pumpAndSettle();
 
-      // Le dialogue s'est fermé et le bouton n'est plus proposé au profil restreint.
-      expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsNothing);
-      expect(find.byKey(const Key('tasks-recurrence-preview-button')), findsNothing);
+        // Le dialogue s'est fermé et le bouton n'est plus proposé au profil restreint.
+        expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsNothing);
+        expect(find.byKey(const Key('tasks-recurrence-preview-button')), findsNothing);
 
-      // Même si l'ancienne réponse arrive ensuite, rien ne s'affiche.
-      pendingPreview.complete(
-        backendFor(adminA).get(
-          '/v1/organizations/$orgA/farms/$farmHt/tasks/recurrence-preview',
-          query: {'year': '2026', 'anchorDay': '31'},
-        ),
-      );
-      await tester.pumpAndSettle();
+        // Même si l'ancienne réponse arrive ensuite, rien ne s'affiche.
+        pendingPreview.complete(
+          backendFor(adminA).get(
+            '/v1/organizations/$orgA/farms/$farmHt/tasks/recurrence-preview',
+            query: {'year': '2026', 'anchorDay': '31'},
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsNothing);
-      expect(find.byKey(const Key('recurrence-occurrence-2026-02-28')), findsNothing);
-    });
+        expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsNothing);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-02-28')), findsNothing);
+      },
+    );
 
     testWidgets('changement de ferme pendant un chargement en cours : ferme le dialogue et ignore l’ancienne réponse', (
       tester,
@@ -420,9 +410,7 @@ void main() {
       expect(find.byKey(const Key('tasks-recurrence-preview-button')), findsNothing);
     });
 
-    testWidgets('non-régression mode remote : option absente et aucun appel réseau recurrence-preview', (
-      tester,
-    ) async {
+    testWidgets('non-régression mode remote : option absente et aucun appel réseau recurrence-preview', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
