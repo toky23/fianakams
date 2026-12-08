@@ -3,6 +3,7 @@ import '../domain/local_time.dart';
 import '../errors/app_failure.dart';
 import 'fixture_data.dart';
 import 'local_acquisitions.dart';
+import 'local_recurrence_preview.dart';
 import 'local_weather.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -45,6 +46,10 @@ class LocalBackend {
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/members', (p, _) => _members(p[0], p[1])),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/plots', (p, _) => _farmList('plots', p[0], p[1])),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/animal-batches', (p, _) => _farmList('animalBatches', p[0], p[1])),
+    _Route(
+      r'/v1/organizations/([^/]+)/farms/([^/]+)/tasks/recurrence-preview',
+      (p, q) => _taskRecurrencePreview(p[0], p[1], q),
+    ),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/tasks', (p, _) => _tasks(p[0], p[1])),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/weather', (p, q) => _weather(p[0], p[1], q)),
     _Route(r'/v1/organizations/([^/]+)/consolidated/overview', (p, _) => _overview(p[0])),
@@ -150,6 +155,12 @@ class LocalBackend {
   Json _tasks(String organizationId, String farmId) {
     _farmAccess(organizationId, farmId);
     return _page(_sortedTasks(organizationId, farmId));
+  }
+
+  Json _taskRecurrencePreview(String organizationId, String farmId, Map<String, String> query) {
+    final access = _farmAccess(organizationId, farmId);
+    if (!access.roles.contains('manager')) throw const PermissionFailure();
+    return LocalRecurrencePreview.build(farm: access.farm, now: now, query: query);
   }
 
   List<Json> _sortedTasks(String organizationId, String farmId) =>

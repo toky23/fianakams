@@ -13,6 +13,7 @@ import '../domain/task_item.dart';
 import '../domain/task_overdue.dart';
 import '../domain/task_report_draft.dart';
 import 'task_instructions_dialog.dart';
+import 'task_recurrence_preview_dialog.dart';
 import 'task_report_draft_dialog.dart';
 import 'task_report_drafts_providers.dart';
 import 'task_views.dart';
@@ -97,6 +98,14 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
       showTaskReportDraftDialog(context, task: task, userId: userId, initialDraft: scopedDraft);
     }
 
+    final singleFarm = scope?.single;
+    final canPreviewRecurrence =
+        ref.watch(canUseLocalRecurrencePreviewProvider) &&
+        currentUserId != null &&
+        organizationId != null &&
+        singleFarm != null &&
+        singleFarm.isManager;
+
     return PageScaffold(
       title: 'Tâches',
       subtitle: 'Travail quotidien de la ferme choisie',
@@ -143,6 +152,18 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       selectedColor: FkColors.forestSoft,
                       onSelected: (selected) => setState(() => _overdueOnly = selected),
                     ),
+                    if (canPreviewRecurrence)
+                      OutlinedButton.icon(
+                        key: const Key('tasks-recurrence-preview-button'),
+                        onPressed: () => showTaskRecurrencePreviewDialog(
+                          context,
+                          organizationId: organizationId,
+                          farm: singleFarm,
+                          userId: currentUserId,
+                        ),
+                        icon: const Icon(Icons.event_repeat, size: 18),
+                        label: const Text('Aperçu récurrence (31)'),
+                      ),
                   ],
                 ),
               ],
