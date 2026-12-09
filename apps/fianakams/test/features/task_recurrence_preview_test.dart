@@ -145,6 +145,51 @@ void main() {
       expect(occurrences[2]['clamped'], isFalse);
     });
 
+    test('jour mensuel 15 : dates intactes sans recalage', () {
+      final backend = backendFor(adminA);
+      final response = backend.get(
+        '/v1/organizations/$orgA/farms/$farmHt/tasks/recurrence-preview',
+        query: {'year': '2026', 'anchorDay': '15'},
+      );
+      final occurrences = (response['occurrences'] as List).cast<Map<String, dynamic>>();
+
+      expect(response['anchorDay'], 15);
+      expect(occurrences.map((o) => o['localDate']).toList(), ['2026-01-15', '2026-02-15', '2026-03-15', '2026-04-15']);
+      expect(occurrences.every((o) => o['clamped'] == false), isTrue);
+    });
+
+    test('jour mensuel 30 : 28/29 février puis retour au 30 mars', () {
+      final backend = backendFor(managerHtCe);
+      final common = backend.get(
+        '/v1/organizations/$orgA/farms/$farmHt/tasks/recurrence-preview',
+        query: {'year': '2026', 'anchorDay': '30'},
+      );
+      final commonOccurrences = (common['occurrences'] as List).cast<Map<String, dynamic>>();
+      expect(commonOccurrences.map((o) => o['localDate']).toList(), [
+        '2026-01-30',
+        '2026-02-28',
+        '2026-03-30',
+        '2026-04-30',
+      ]);
+      expect(commonOccurrences[1]['clamped'], isTrue);
+      expect(commonOccurrences[2]['clamped'], isFalse);
+      expect(commonOccurrences[3]['clamped'], isFalse);
+
+      final leap = backend.get(
+        '/v1/organizations/$orgA/farms/$farmHt/tasks/recurrence-preview',
+        query: {'year': '2028', 'anchorDay': '30'},
+      );
+      final leapOccurrences = (leap['occurrences'] as List).cast<Map<String, dynamic>>();
+      expect(leapOccurrences.map((o) => o['localDate']).toList(), [
+        '2028-01-30',
+        '2028-02-29',
+        '2028-03-30',
+        '2028-04-30',
+      ]);
+      expect(leapOccurrences[1]['clamped'], isTrue);
+      expect(leapOccurrences[2]['clamped'], isFalse);
+    });
+
     test('profil non responsable : refus 403 (PermissionFailure)', () {
       expect(
         () => backendFor(employeeHt).get('/v1/organizations/$orgA/farms/$farmHt/tasks/recurrence-preview'),
@@ -183,7 +228,9 @@ void main() {
       addTearDown(container.dispose);
 
       await expectLater(
-        container.read(taskRecurrencePreviewProvider((organizationId: orgA, farmId: farmHt, year: 2026)).future),
+        container.read(
+          taskRecurrencePreviewProvider((organizationId: orgA, farmId: farmHt, year: 2026, anchorDay: 31)).future,
+        ),
         throwsA(isA<NotAvailableFailure>()),
       );
       expect(remoteSource.requestedPaths, isEmpty);
@@ -206,7 +253,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final request = (organizationId: orgA, farmId: farmHt, year: 2026);
+      final request = (organizationId: orgA, farmId: farmHt, year: 2026, anchorDay: 31);
       container.read(farmSelectionProvider.notifier).select(farmHt);
       final subscription = container.listen(taskRecurrencePreviewProvider(request), (_, _) {});
       addTearDown(subscription.close);
@@ -289,6 +336,65 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('task-recurrence-preview-dialog')), findsNothing);
         expect(find.byKey(const Key('tasks-filter-overdue')), findsOneWidget);
+      });
+
+      testWidgets('profil autorisé ($label) : sélection du jour mensuel (15, 30, 31) et recalcul 2026/2028', (
+        tester,
+      ) async {
+        await pumpLocalTasksScreen(tester, userId: adminA, size: size);
+
+        await tester.tap(find.byKey(const Key('tasks-recurrence-preview-button')));
+        await tester.pumpAndSettle();
+
+        // Jour 31 par défaut.
+        expect(find.byKey(const Key('recurrence-anchor-day-dropdown')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-02-28')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-03-31')), findsOneWidget);
+
+        var currentDay = 31;
+        Future<void> selectAnchorDay(int day) async {
+          await tester.tap(find.byKey(const Key('recurrence-anchor-day-dropdown')));
+          await tester.pumpAndSettle();
+          final item = find.text('Jour $day');
+          final delta = day < currentDay ? -200.0 : 200.0;
+          await tester.scrollUntilVisible(item, delta, scrollable: find.byType(Scrollable).last);
+          await tester.pumpAndSettle();
+          await tester.tap(item.last);
+          await tester.pumpAndSettle();
+          currentDay = day;
+        }
+
+        // Jour 15 : intact tous les mois.
+        await selectAnchorDay(15);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-01-15')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-02-15')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-03-15')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-04-15')), findsOneWidget);
+        expect(find.textContaining('Dernier jour de février'), findsNothing);
+        expect(find.text('Jour d’ancre (15)'), findsNWidgets(4));
+
+        // Jour 30 : 28 février 2026 puis retour au 30 mars.
+        await selectAnchorDay(30);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-02-28')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-03-30')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2026-04-30')), findsOneWidget);
+        expect(find.textContaining('Dernier jour de février (année commune)'), findsOneWidget);
+        expect(find.textContaining('Retour au 30 mars'), findsOneWidget);
+
+        // Bascule 2028 : 29 février 2028 puis retour au 30 mars.
+        await tester.tap(find.byKey(const Key('recurrence-year-2028')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('recurrence-occurrence-2028-02-29')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2028-03-30')), findsOneWidget);
+        expect(find.textContaining('Dernier jour de février (année bissextile)'), findsOneWidget);
+
+        // Retour au jour 31 sur 2028 : 29 février puis retour au 31 mars et 30 avril ramené.
+        await selectAnchorDay(31);
+        expect(find.byKey(const Key('recurrence-occurrence-2028-02-29')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2028-03-31')), findsOneWidget);
+        expect(find.byKey(const Key('recurrence-occurrence-2028-04-30')), findsOneWidget);
+        expect(find.textContaining('Retour au 31 mars'), findsOneWidget);
+        expect(find.textContaining('Ramené au dernier jour du mois'), findsOneWidget);
       });
     }
 
