@@ -162,7 +162,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                           userId: currentUserId,
                         ),
                         icon: const Icon(Icons.event_repeat, size: 18),
-                        label: const Text('Aperçu récurrence (31)'),
+                        label: const Text('Aperçu récurrence'),
                       ),
                   ],
                 ),

@@ -10,7 +10,7 @@ import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_recurrence_preview.dart';
 import 'tasks_providers.dart';
 
-/// Ouvre l'aperçu local en lecture seule d'une série mensuelle ancrée au 31 pour la ferme choisie.
+/// Ouvre l'aperçu local en lecture seule d'une série mensuelle (jour 1 à 31, 31 par défaut) pour la ferme choisie.
 /// Aucune création de tâche, aucune écriture réseau : données exclusivement fictives.
 ///
 /// Le dialogue se ferme automatiquement dès que le profil, l'entreprise, la ferme ou le mode change.
@@ -41,8 +41,12 @@ class _TaskRecurrencePreviewDialog extends ConsumerStatefulWidget {
 class _TaskRecurrencePreviewDialogState extends ConsumerState<_TaskRecurrencePreviewDialog> {
   static const _commonYear = 2026;
   static const _leapYear = 2028;
+  static const _minAnchorDay = 1;
+  static const _maxAnchorDay = 31;
+  static const _defaultAnchorDay = 31;
 
   int _selectedYear = _commonYear;
+  int _selectedAnchorDay = _defaultAnchorDay;
   bool _closingForScopeChange = false;
 
   /// Vérifie que le mode local, le profil, l'entreprise et la ferme unique autorisée sont toujours actifs.
@@ -85,13 +89,14 @@ class _TaskRecurrencePreviewDialogState extends ConsumerState<_TaskRecurrencePre
         organizationId: widget.organizationId,
         farmId: widget.farm.farm.id,
         year: _selectedYear,
+        anchorDay: _selectedAnchorDay,
       )),
     );
     final theme = Theme.of(context);
 
     return AlertDialog(
       key: const Key('task-recurrence-preview-dialog'),
-      title: const Text('Aperçu récurrence mensuelle (ancre 31)'),
+      title: const Text('Aperçu récurrence mensuelle'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
@@ -103,6 +108,33 @@ class _TaskRecurrencePreviewDialogState extends ConsumerState<_TaskRecurrencePre
                 'Simulation locale en lecture seule (données fictives) — aucune tâche n’est créée.',
                 key: const Key('task-recurrence-preview-notice'),
                 style: theme.textTheme.bodySmall?.copyWith(color: FkColors.textMuted),
+              ),
+              const SizedBox(height: FkSpacing.sm + 4),
+              InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Jour mensuel (1 à 31)',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(horizontal: FkSpacing.sm + 4, vertical: FkSpacing.xs),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    key: const Key('recurrence-anchor-day-dropdown'),
+                    value: _selectedAnchorDay,
+                    isExpanded: true,
+                    menuMaxHeight: 300,
+                    items: [
+                      for (var day = _minAnchorDay; day <= _maxAnchorDay; day++)
+                        DropdownMenuItem<int>(
+                          key: Key('recurrence-anchor-day-$day'),
+                          value: day,
+                          child: Text('Jour $day'),
+                        ),
+                    ],
+                    onChanged: (day) {
+                      if (day != null) setState(() => _selectedAnchorDay = day);
+                    },
+                  ),
+                ),
               ),
               const SizedBox(height: FkSpacing.sm + 4),
               Wrap(
@@ -155,13 +187,15 @@ class _PreviewBody extends StatelessWidget {
 
   final TaskRecurrencePreview preview;
 
+  bool get _februaryClamped => preview.occurrences.any((o) => o.month == 2 && o.clamped);
+
   String _noteFor(TaskRecurrenceOccurrence occurrence) {
-    if (occurrence.month == 2) {
+    if (occurrence.month == 2 && occurrence.clamped) {
       return preview.isLeapYear
           ? 'Dernier jour de février (année bissextile)'
           : 'Dernier jour de février (année commune)';
     }
-    if (occurrence.month == 3 && occurrence.day == preview.anchorDay) {
+    if (occurrence.month == 3 && !occurrence.clamped && _februaryClamped) {
       return 'Retour au ${preview.anchorDay} mars (ancre conservée)';
     }
     if (occurrence.clamped) {
@@ -173,6 +207,7 @@ class _PreviewBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final febClamped = _februaryClamped;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -192,7 +227,9 @@ class _PreviewBody extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(FkSpacing.sm + 2),
               decoration: BoxDecoration(
-                color: occurrence.month == 2 || occurrence.month == 3 ? FkColors.forestSoft.withAlpha(90) : null,
+                color: occurrence.clamped || (occurrence.month == 3 && febClamped)
+                    ? FkColors.forestSoft.withAlpha(90)
+                    : null,
                 border: Border.all(color: FkColors.border),
                 borderRadius: BorderRadius.circular(10),
               ),

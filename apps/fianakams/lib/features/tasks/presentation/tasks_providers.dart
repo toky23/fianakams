@@ -33,9 +33,9 @@ final canUseLocalRecurrencePreviewProvider = Provider<bool>((ref) {
   return config.mode == AppMode.local;
 });
 
-typedef TaskRecurrencePreviewRequest = ({String organizationId, String farmId, int year});
+typedef TaskRecurrencePreviewRequest = ({String organizationId, String farmId, int year, int anchorDay});
 
-/// Aperçu local en lecture seule d'une série mensuelle ancrée au 31 pour une ferme.
+/// Aperçu local en lecture seule d'une série mensuelle ancrée sur un jour du mois (1 à 31) pour une ferme.
 ///
 /// Verrouillé au mode `AppMode.local` avant tout accès au dépôt et invalidé dès que le profil,
 /// l'entreprise ou le périmètre de ferme change (`autoDispose` + dépendance au périmètre actif).
@@ -56,5 +56,10 @@ final taskRecurrencePreviewProvider = FutureProvider.autoDispose
       }
       return ref
           .watch(tasksRepositoryProvider)
-          .previewMonthlyRecurrence(request.organizationId, request.farmId, year: request.year);
+          .previewMonthlyRecurrence(
+            request.organizationId,
+            request.farmId,
+            year: request.year,
+            anchorDay: request.anchorDay,
+          );
     });
