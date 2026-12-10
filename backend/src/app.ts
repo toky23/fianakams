@@ -12,6 +12,7 @@ import type { NotificationsRepository } from './modules/notifications/model.js';
 import { organizationRoutes } from './modules/organization/routes.js';
 import type { OrganizationRepository } from './modules/organization/model.js';
 import { systemRoutes } from './modules/system/routes.js';
+import { unavailableAttachmentStorage, type AttachmentStorage } from './modules/tasks/attachment-storage.js';
 import { tasksRoutes } from './modules/tasks/routes.js';
 import type { TasksRepository } from './modules/tasks/model.js';
 import type { TaskReportsRepository } from './modules/tasks/report-model.js';
@@ -44,6 +45,7 @@ export interface AppDependencies {
   readonly mode: RuntimeMode;
   readonly repositories: Repositories;
   readonly weather: WeatherProvider;
+  readonly attachments?: AttachmentStorage;
   readonly logger: Logger;
   readonly now?: () => Date;
 }
@@ -73,7 +75,14 @@ export function createApp(deps: AppDependencies): App {
     ...farmsRoutes({ organizations, farms, crops, livestock, tasks }),
     ...cropsRoutes(organizations, farms, crops),
     ...livestockRoutes(organizations, farms, livestock),
-    ...tasksRoutes(organizations, farms, tasks, taskReports, now),
+    ...tasksRoutes(
+      organizations,
+      farms,
+      tasks,
+      taskReports,
+      now,
+      deps.attachments ?? unavailableAttachmentStorage,
+    ),
     ...weatherRoutes({ organizations, farms, tasks, rules: weatherRules, provider: deps.weather, now }),
     ...acquisitionRoutes({ organizations, farms, acquisitions, ledger, now }),
     ...notificationsRoutes(organizations, farms, notifications),

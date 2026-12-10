@@ -378,6 +378,9 @@ describe('API soumission de compte rendu de tâche avec idempotence', () => {
               name: 'TransactionCanceledException',
             });
           },
+          confirmPhotoUpload: async () => {
+            throw new Error('Non utilisé dans ce test.');
+          },
         },
       },
       weather: demoWeatherProvider(data.weatherDemo),

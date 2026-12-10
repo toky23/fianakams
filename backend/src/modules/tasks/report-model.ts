@@ -171,6 +171,14 @@ export interface SubmitTaskReportCommand {
   readonly expiresAtEpochSeconds: number;
 }
 
+export interface ConfirmTaskReportPhotoCommand {
+  readonly organizationId: string;
+  readonly farmId: string;
+  readonly taskId: string;
+  readonly photoId: string;
+  readonly userId: string;
+}
+
 export type SubmitTaskReportResult =
   | { readonly kind: 'created'; readonly report: TaskReport }
   | { readonly kind: 'replayed'; readonly report: TaskReport };
@@ -178,4 +186,5 @@ export type SubmitTaskReportResult =
 export interface TaskReportsRepository {
   findReportByTask(organizationId: string, farmId: string, taskId: string): Promise<TaskReport | null>;
   submitReport(command: SubmitTaskReportCommand): Promise<SubmitTaskReportResult>;
+  confirmPhotoUpload(command: ConfirmTaskReportPhotoCommand): Promise<TaskReportPhoto>;
 }

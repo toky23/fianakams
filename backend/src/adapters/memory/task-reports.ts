@@ -1,9 +1,11 @@
 import type { Task } from '../../modules/tasks/model.js';
 import {
   TaskReportSchema,
+  type ConfirmTaskReportPhotoCommand,
   type SubmitTaskReportCommand,
   type SubmitTaskReportResult,
   type TaskReport,
+  type TaskReportPhoto,
   type TaskReportsRepository,
 } from '../../modules/tasks/report-model.js';
 import { errors } from '../../shared/errors.js';
@@ -83,6 +85,48 @@ export function createMemoryTaskReportsRepository(tasks: Task[]): TaskReportsRep
       tasks[taskIndex] = { ...task, status: 'submitted' };
 
       return { kind: 'created', report: structuredClone(stored) };
+    },
+
+    async confirmPhotoUpload(command: ConfirmTaskReportPhotoCommand): Promise<TaskReportPhoto> {
+      const task = tasks.find(
+        (t) =>
+          t.organizationId === command.organizationId &&
+          t.farmId === command.farmId &&
+          t.id === command.taskId,
+      );
+      if (!task) {
+        throw errors.notFound();
+      }
+      if (task.assigneeUserId !== command.userId) {
+        throw errors.forbidden(
+          'Seule la personne assignée à la tâche peut confirmer le transfert de cette photo.',
+        );
+      }
+
+      const key = taskKey(command.organizationId, command.farmId, command.taskId);
+      const report = reportsByTask.get(key);
+      if (!report) {
+        throw errors.notFound();
+      }
+      const photoIndex = report.photos.findIndex((p) => p.id === command.photoId);
+      if (photoIndex === -1) {
+        throw errors.notFound();
+      }
+      const photo = report.photos[photoIndex];
+      if (!photo) {
+        throw errors.notFound();
+      }
+      if (photo.status === 'ready') {
+        return structuredClone(photo);
+      }
+      if (photo.status === 'rejected') {
+        throw errors.businessRule('Impossible de confirmer une pièce jointe déjà rejetée.');
+      }
+
+      const updatedPhoto: TaskReportPhoto = { ...photo, status: 'ready' };
+      const updatedPhotos = report.photos.map((p, i) => (i === photoIndex ? updatedPhoto : p));
+      reportsByTask.set(key, { ...report, photos: updatedPhotos });
+      return structuredClone(updatedPhoto);
     },
   };
 }

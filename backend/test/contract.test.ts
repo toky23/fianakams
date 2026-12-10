@@ -27,6 +27,7 @@ const addFormats = addFormatsModule as unknown as (ajv: Ajv2020) => Ajv2020;
 let contract: OpenApiDocument;
 let ajv: Ajv2020;
 let app: App;
+let memoryAttachments: Awaited<ReturnType<typeof buildLocalApp>>['memoryAttachments'];
 
 beforeAll(async () => {
   contract = parse(
@@ -34,7 +35,7 @@ beforeAll(async () => {
   ) as OpenApiDocument;
   ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));
   ajv.addSchema({ $id: 'openapi.json', components: contract.components });
-  ({ app } = await buildLocalApp());
+  ({ app, memoryAttachments } = await buildLocalApp());
 });
 
 function successSchemaRef(path: string): string {
@@ -139,6 +140,42 @@ describe('contrat OpenAPI', () => {
     const listed = await call(app, path, { userId: ADMIN_A });
     expect(listed.status).toBe(200);
     validate('#/components/schemas/TaskReportList', listed.body);
+
+    const attachmentBase = `${path}/attachments/${photoId}`;
+    const uploadGrant = await call(app, `${attachmentBase}/upload-url`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(uploadGrant.status).toBe(200);
+    validate('#/components/schemas/TaskReportPhotoUploadResponse', uploadGrant.body);
+
+    // Simule le dépôt des 68 octets PNG dans le stockage privé pour valider confirm + download-url.
+    const pngBytes = Buffer.alloc(68);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBytes, 0);
+    const createdReport = created.body as { photos: Array<{ storageKey: string }> };
+    const firstPhoto = createdReport.photos[0];
+    if (!firstPhoto) throw new Error('Photo absente de la réponse créée.');
+    memoryAttachments.putRawObject(firstPhoto.storageKey, pngBytes, 'image/png');
+
+    const confirmed = await call(app, `${attachmentBase}/confirm`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(confirmed.status).toBe(200);
+    validate('#/components/schemas/TaskReportPhoto', confirmed.body);
+
+    const uploadAfterConfirm = await call(app, `${attachmentBase}/upload-url`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(uploadAfterConfirm.status).toBe(200);
+    validate('#/components/schemas/TaskReportPhotoUploadResponse', uploadAfterConfirm.body);
+
+    const downloadGrant = await call(app, `${attachmentBase}/download-url`, {
+      userId: ADMIN_A,
+    });
+    expect(downloadGrant.status).toBe(200);
+    validate('#/components/schemas/TaskReportPhotoDownloadResponse', downloadGrant.body);
   });
 
   it('les erreurs respectent le schéma Error', async () => {

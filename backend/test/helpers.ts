@@ -1,9 +1,14 @@
 import {
+  createMemoryAttachmentStorage,
+  type MemoryAttachmentStorage,
+} from '../src/adapters/local-storage/private-attachment-storage.js';
+import {
   createFixtureRepositories,
   loadFixtures,
   type FixtureData,
 } from '../src/adapters/memory/fixtures.js';
 import { createApp, type App } from '../src/app.js';
+import type { AttachmentStorage } from '../src/modules/tasks/attachment-storage.js';
 import { demoWeatherProvider } from '../src/modules/weather/demo-provider.js';
 import type { WeatherProvider } from '../src/modules/weather/provider.js';
 import type { HttpResponse } from '../src/shared/http.js';
@@ -34,19 +39,22 @@ export const farmPath = (farmId: string, resource = '') =>
 export async function buildLocalApp(
   options: {
     weather?: (data: FixtureData) => WeatherProvider;
+    attachments?: AttachmentStorage;
     mutate?: (data: FixtureData) => FixtureData;
   } = {},
-): Promise<{ app: App; data: FixtureData }> {
+): Promise<{ app: App; data: FixtureData; memoryAttachments: MemoryAttachmentStorage }> {
   const loaded = await loadFixtures();
   const data = options.mutate ? options.mutate(loaded) : loaded;
+  const memoryAttachments = createMemoryAttachmentStorage();
   const app = createApp({
     mode: 'local',
     repositories: createFixtureRepositories(data),
     weather: options.weather ? options.weather(data) : demoWeatherProvider(data.weatherDemo),
+    attachments: options.attachments ?? memoryAttachments,
     logger: silentLogger,
     now: () => FIXED_NOW,
   });
-  return { app, data };
+  return { app, data, memoryAttachments };
 }
 
 export function call(

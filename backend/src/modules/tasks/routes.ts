@@ -8,6 +8,12 @@ import { parseOrThrow } from '../../shared/validation.js';
 import { type FarmContext, canManageFarm, requireFarmAccess } from '../farms/access.js';
 import type { FarmsRepository } from '../farms/model.js';
 import type { OrganizationRepository } from '../organization/model.js';
+import {
+  ATTACHMENT_URL_TTL_SECONDS,
+  assertStoredAttachmentMatchesMetadata,
+  unavailableAttachmentStorage,
+  type AttachmentStorage,
+} from './attachment-storage.js';
 import type { Task, TasksRepository } from './model.js';
 import {
   CreateTaskReportInputSchema,
@@ -17,6 +23,7 @@ import {
   computeReportPayloadFingerprint,
   deterministicReportId,
   normalizeQuantityNote,
+  type TaskReportPhoto,
   type TaskReportsRepository,
 } from './report-model.js';
 
@@ -24,6 +31,13 @@ const TaskPathParamsSchema = z.object({
   organizationId: UuidSchema,
   farmId: UuidSchema,
   taskId: UuidSchema,
+});
+
+const TaskPhotoPathParamsSchema = z.object({
+  organizationId: UuidSchema,
+  farmId: UuidSchema,
+  taskId: UuidSchema,
+  photoId: UuidSchema,
 });
 
 const IdempotencyHeaderSchema = z.object({
@@ -47,7 +61,21 @@ export function tasksRoutes(
   tasks: TasksRepository,
   taskReports: TaskReportsRepository,
   now: () => Date = () => new Date(),
+  attachments: AttachmentStorage = unavailableAttachmentStorage,
 ): Route[] {
+  async function requireReportPhoto(
+    organizationId: string,
+    farmId: string,
+    taskId: string,
+    photoId: string,
+  ): Promise<TaskReportPhoto> {
+    const report = await taskReports.findReportByTask(organizationId, farmId, taskId);
+    if (!report) throw errors.notFound();
+    const photo = report.photos.find((item) => item.id === photoId);
+    if (!photo) throw errors.notFound();
+    return photo;
+  }
+
   return [
     farmListRoute({
       path: '/tasks',
@@ -120,6 +148,102 @@ export function tasksRoutes(
         }
         const report = await taskReports.findReportByTask(organizationId, farmId, taskId);
         return jsonResponse(200, { items: report ? [report] : [] }, request.requestId);
+      },
+    },
+    {
+      method: 'POST',
+      path: '/v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/upload-url',
+      auth: true,
+      async handler({ request, params, identity }) {
+        const { organizationId, farmId, taskId, photoId } = parseOrThrow(TaskPhotoPathParamsSchema, params);
+        const context = await requireFarmAccess(organizations, farms, identity, organizationId, farmId);
+        const task = (await tasks.listTasks(organizationId, farmId)).find((t) => t.id === taskId);
+        if (!task) throw errors.notFound();
+        if (context.membership.userId !== task.assigneeUserId) {
+          throw errors.forbidden(
+            'Seule la personne assignée à la tâche peut transférer une photo de compte rendu.',
+          );
+        }
+        const photo = await requireReportPhoto(organizationId, farmId, taskId, photoId);
+        if (photo.status === 'ready') {
+          return jsonResponse(200, { photo, upload: null }, request.requestId);
+        }
+        if (photo.status === 'rejected') {
+          throw errors.businessRule('Impossible de transférer une pièce jointe déjà rejetée.');
+        }
+        const upload = await attachments.createUploadGrant({
+          storageKey: photo.storageKey,
+          contentType: photo.mimeType,
+          sizeBytes: photo.sizeBytes,
+          now: now(),
+          expiresInSeconds: ATTACHMENT_URL_TTL_SECONDS,
+        });
+        return jsonResponse(200, { photo, upload }, request.requestId);
+      },
+    },
+    {
+      method: 'POST',
+      path: '/v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/confirm',
+      auth: true,
+      async handler({ request, params, identity }) {
+        const { organizationId, farmId, taskId, photoId } = parseOrThrow(TaskPhotoPathParamsSchema, params);
+        const context = await requireFarmAccess(organizations, farms, identity, organizationId, farmId);
+        const task = (await tasks.listTasks(organizationId, farmId)).find((t) => t.id === taskId);
+        if (!task) throw errors.notFound();
+        if (context.membership.userId !== task.assigneeUserId) {
+          throw errors.forbidden(
+            'Seule la personne assignée à la tâche peut confirmer le transfert de cette photo.',
+          );
+        }
+        const photo = await requireReportPhoto(organizationId, farmId, taskId, photoId);
+        if (photo.status === 'ready') {
+          return jsonResponse(200, photo, request.requestId);
+        }
+        if (photo.status === 'rejected') {
+          throw errors.businessRule('Impossible de confirmer une pièce jointe déjà rejetée.');
+        }
+        const inspection = await attachments.inspectObject(photo.storageKey);
+        assertStoredAttachmentMatchesMetadata(photo, inspection);
+        const confirmed = await taskReports.confirmPhotoUpload({
+          organizationId,
+          farmId,
+          taskId,
+          photoId,
+          userId: context.membership.userId,
+        });
+        return jsonResponse(200, confirmed, request.requestId);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/download-url',
+      auth: true,
+      async handler({ request, params, identity }) {
+        const { organizationId, farmId, taskId, photoId } = parseOrThrow(TaskPhotoPathParamsSchema, params);
+        const context = await requireFarmAccess(organizations, farms, identity, organizationId, farmId);
+        const task = (await tasks.listTasks(organizationId, farmId)).find((t) => t.id === taskId);
+        if (!task) throw errors.notFound();
+        if (!canManageFarm(context.access) && context.membership.userId !== task.assigneeUserId) {
+          throw errors.forbidden(
+            'Seuls le responsable de la ferme et la personne assignée peuvent consulter cette photo.',
+          );
+        }
+        const photo = await requireReportPhoto(organizationId, farmId, taskId, photoId);
+        if (photo.status !== 'ready') {
+          throw errors.conflict('La pièce jointe photo n’est pas encore prête pour la consultation.');
+        }
+        const inspection = await attachments.inspectObject(photo.storageKey);
+        if (!inspection) {
+          throw errors.notFound();
+        }
+        const download = await attachments.createDownloadGrant({
+          storageKey: photo.storageKey,
+          fileName: photo.fileName,
+          contentType: photo.mimeType,
+          now: now(),
+          expiresInSeconds: ATTACHMENT_URL_TTL_SECONDS,
+        });
+        return jsonResponse(200, { photo, download }, request.requestId);
       },
     },
   ];

@@ -95,14 +95,38 @@ function createSimulatedDynamoDbTables() {
           const k = keyOf(op.Update.Key.pk, op.Update.Key.sk);
           const existing = t.get(k);
           const values = op.Update.ExpressionAttributeValues ?? {};
-          if (
-            !existing ||
-            existing.assigneeUserId !== values[':userId'] ||
-            (existing.status !== values[':todo'] && existing.status !== values[':inProgress'])
-          ) {
-            throw createTransactionCanceledError();
+          const photoUpdateMatch = /^SET photos\[(\d+)\]\.#status = :ready$/.exec(op.Update.UpdateExpression);
+          if (photoUpdateMatch) {
+            const index = Number(photoUpdateMatch[1]);
+            const photos = Array.isArray(existing?.photos)
+              ? (existing.photos as Array<Record<string, unknown>>)
+              : null;
+            const slot = photos?.[index];
+            if (
+              !existing ||
+              !photos ||
+              !slot ||
+              slot.id !== values[':photoId'] ||
+              slot.status !== values[':pending']
+            ) {
+              throw createTransactionCanceledError();
+            }
+            pendingWrites.push(() => {
+              const nextPhotos = photos.map((item, i) =>
+                i === index ? { ...item, status: values[':ready'] } : item,
+              );
+              t.set(k, { ...existing, photos: nextPhotos });
+            });
+          } else {
+            if (
+              !existing ||
+              existing.assigneeUserId !== values[':userId'] ||
+              (existing.status !== values[':todo'] && existing.status !== values[':inProgress'])
+            ) {
+              throw createTransactionCanceledError();
+            }
+            pendingWrites.push(() => t.set(k, { ...existing, status: values[':submitted'] }));
           }
-          pendingWrites.push(() => t.set(k, { ...existing, status: values[':submitted'] }));
         }
       }
       for (const write of pendingWrites) write();
@@ -542,5 +566,103 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
       code: 'NOT_FOUND',
       status: 404,
     });
+  });
+
+  it('confirme une photo de manière atomique et idempotente sans écraser les autres photos ni autoriser un tiers', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'todo',
+    });
+
+    const repo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    const photoId2 = '00000000-0000-4000-8000-000000009102';
+    const baseCmd = makeCommand();
+    const multiPhotoCmd: SubmitTaskReportCommand = {
+      ...baseCmd,
+      report: {
+        ...baseCmd.report,
+        photos: [
+          ...baseCmd.report.photos,
+          {
+            id: photoId2,
+            storageKey: buildPhotoStorageKey(ORG_A, FARM_HT, TASK_ID, photoId2),
+            fileName: 'photo-fictive-2.jpg',
+            mimeType: 'image/jpeg',
+            sizeBytes: 120,
+            status: 'pending_upload',
+          },
+        ],
+      },
+    };
+    await repo.submitReport(multiPhotoCmd);
+
+    // Un non-assigné ne peut pas confirmer.
+    await expect(
+      repo.confirmPhotoUpload({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        photoId: PHOTO_ID,
+        userId: MANAGER_HT_CE,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+
+    // Confirmation de la 1re photo : seule la 1re passe à ready.
+    const confirmed1 = await repo.confirmPhotoUpload({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      photoId: PHOTO_ID,
+      userId: EMPLOYEE_HT,
+    });
+    expect(confirmed1.status).toBe('ready');
+
+    // Reprise idempotente sur la 1re photo déjà ready.
+    const replay1 = await repo.confirmPhotoUpload({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      photoId: PHOTO_ID,
+      userId: EMPLOYEE_HT,
+    });
+    expect(replay1).toEqual(confirmed1);
+
+    // Course concurrente sur la 2e photo : un autre appel confirme juste avant transactWriteItems.
+    sim.setBeforeTransact(async () => {
+      await repo.confirmPhotoUpload({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        photoId: photoId2,
+        userId: EMPLOYEE_HT,
+      });
+    });
+    const confirmed2 = await repo.confirmPhotoUpload({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      photoId: photoId2,
+      userId: EMPLOYEE_HT,
+    });
+    expect(confirmed2.status).toBe('ready');
+
+    const stored = await repo.findReportByTask(ORG_A, FARM_HT, TASK_ID);
+    expect(stored?.photos.map((p) => [p.id, p.status])).toEqual([
+      [PHOTO_ID, 'ready'],
+      [photoId2, 'ready'],
+    ]);
   });
 });
