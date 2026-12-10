@@ -282,6 +282,33 @@ class $TaskReportDraftsTable extends TaskReportDrafts with TableInfo<$TaskReport
     requiredDuringInsert: false,
     defaultValue: const Constant('local_draft'),
   );
+  static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta('idempotencyKey');
+  @override
+  late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
+    'idempotency_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _serverReportIdMeta = const VerificationMeta('serverReportId');
+  @override
+  late final GeneratedColumn<String> serverReportId = GeneratedColumn<String>(
+    'server_report_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSyncErrorMeta = const VerificationMeta('lastSyncError');
+  @override
+  late final GeneratedColumn<String> lastSyncError = GeneratedColumn<String>(
+    'last_sync_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
   @override
   late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
@@ -310,6 +337,9 @@ class $TaskReportDraftsTable extends TaskReportDrafts with TableInfo<$TaskReport
     comment,
     quantityNote,
     syncStatus,
+    idempotencyKey,
+    serverReportId,
+    lastSyncError,
     createdAt,
     updatedAt,
   ];
@@ -361,6 +391,24 @@ class $TaskReportDraftsTable extends TaskReportDrafts with TableInfo<$TaskReport
     if (data.containsKey('sync_status')) {
       context.handle(_syncStatusMeta, syncStatus.isAcceptableOrUnknown(data['sync_status']!, _syncStatusMeta));
     }
+    if (data.containsKey('idempotency_key')) {
+      context.handle(
+        _idempotencyKeyMeta,
+        idempotencyKey.isAcceptableOrUnknown(data['idempotency_key']!, _idempotencyKeyMeta),
+      );
+    }
+    if (data.containsKey('server_report_id')) {
+      context.handle(
+        _serverReportIdMeta,
+        serverReportId.isAcceptableOrUnknown(data['server_report_id']!, _serverReportIdMeta),
+      );
+    }
+    if (data.containsKey('last_sync_error')) {
+      context.handle(
+        _lastSyncErrorMeta,
+        lastSyncError.isAcceptableOrUnknown(data['last_sync_error']!, _lastSyncErrorMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
     } else if (isInserting) {
@@ -395,6 +443,12 @@ class $TaskReportDraftsTable extends TaskReportDrafts with TableInfo<$TaskReport
       comment: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}comment'])!,
       quantityNote: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}quantity_note']),
       syncStatus: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}sync_status'])!,
+      idempotencyKey: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}idempotency_key']),
+      serverReportId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_report_id'],
+      ),
+      lastSyncError: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}last_sync_error']),
       createdAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
     );
@@ -415,6 +469,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
   final String comment;
   final String? quantityNote;
   final String syncStatus;
+  final String? idempotencyKey;
+  final String? serverReportId;
+  final String? lastSyncError;
   final DateTime createdAt;
   final DateTime updatedAt;
   const TaskReportDraftRow({
@@ -426,6 +483,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
     required this.comment,
     this.quantityNote,
     required this.syncStatus,
+    this.idempotencyKey,
+    this.serverReportId,
+    this.lastSyncError,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -442,6 +502,15 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
       map['quantity_note'] = Variable<String>(quantityNote);
     }
     map['sync_status'] = Variable<String>(syncStatus);
+    if (!nullToAbsent || idempotencyKey != null) {
+      map['idempotency_key'] = Variable<String>(idempotencyKey);
+    }
+    if (!nullToAbsent || serverReportId != null) {
+      map['server_report_id'] = Variable<String>(serverReportId);
+    }
+    if (!nullToAbsent || lastSyncError != null) {
+      map['last_sync_error'] = Variable<String>(lastSyncError);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -457,6 +526,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
       comment: Value(comment),
       quantityNote: quantityNote == null && nullToAbsent ? const Value.absent() : Value(quantityNote),
       syncStatus: Value(syncStatus),
+      idempotencyKey: idempotencyKey == null && nullToAbsent ? const Value.absent() : Value(idempotencyKey),
+      serverReportId: serverReportId == null && nullToAbsent ? const Value.absent() : Value(serverReportId),
+      lastSyncError: lastSyncError == null && nullToAbsent ? const Value.absent() : Value(lastSyncError),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -473,6 +545,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
       comment: serializer.fromJson<String>(json['comment']),
       quantityNote: serializer.fromJson<String?>(json['quantityNote']),
       syncStatus: serializer.fromJson<String>(json['syncStatus']),
+      idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
+      serverReportId: serializer.fromJson<String?>(json['serverReportId']),
+      lastSyncError: serializer.fromJson<String?>(json['lastSyncError']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -489,6 +564,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
       'comment': serializer.toJson<String>(comment),
       'quantityNote': serializer.toJson<String?>(quantityNote),
       'syncStatus': serializer.toJson<String>(syncStatus),
+      'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
+      'serverReportId': serializer.toJson<String?>(serverReportId),
+      'lastSyncError': serializer.toJson<String?>(lastSyncError),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -503,6 +581,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
     String? comment,
     Value<String?> quantityNote = const Value.absent(),
     String? syncStatus,
+    Value<String?> idempotencyKey = const Value.absent(),
+    Value<String?> serverReportId = const Value.absent(),
+    Value<String?> lastSyncError = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => TaskReportDraftRow(
@@ -514,6 +595,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
     comment: comment ?? this.comment,
     quantityNote: quantityNote.present ? quantityNote.value : this.quantityNote,
     syncStatus: syncStatus ?? this.syncStatus,
+    idempotencyKey: idempotencyKey.present ? idempotencyKey.value : this.idempotencyKey,
+    serverReportId: serverReportId.present ? serverReportId.value : this.serverReportId,
+    lastSyncError: lastSyncError.present ? lastSyncError.value : this.lastSyncError,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -527,6 +611,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
       comment: data.comment.present ? data.comment.value : this.comment,
       quantityNote: data.quantityNote.present ? data.quantityNote.value : this.quantityNote,
       syncStatus: data.syncStatus.present ? data.syncStatus.value : this.syncStatus,
+      idempotencyKey: data.idempotencyKey.present ? data.idempotencyKey.value : this.idempotencyKey,
+      serverReportId: data.serverReportId.present ? data.serverReportId.value : this.serverReportId,
+      lastSyncError: data.lastSyncError.present ? data.lastSyncError.value : this.lastSyncError,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -543,6 +630,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
           ..write('comment: $comment, ')
           ..write('quantityNote: $quantityNote, ')
           ..write('syncStatus: $syncStatus, ')
+          ..write('idempotencyKey: $idempotencyKey, ')
+          ..write('serverReportId: $serverReportId, ')
+          ..write('lastSyncError: $lastSyncError, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -550,8 +640,21 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, organizationId, farmId, taskId, userId, comment, quantityNote, syncStatus, createdAt, updatedAt);
+  int get hashCode => Object.hash(
+    id,
+    organizationId,
+    farmId,
+    taskId,
+    userId,
+    comment,
+    quantityNote,
+    syncStatus,
+    idempotencyKey,
+    serverReportId,
+    lastSyncError,
+    createdAt,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -564,6 +667,9 @@ class TaskReportDraftRow extends DataClass implements Insertable<TaskReportDraft
           other.comment == this.comment &&
           other.quantityNote == this.quantityNote &&
           other.syncStatus == this.syncStatus &&
+          other.idempotencyKey == this.idempotencyKey &&
+          other.serverReportId == this.serverReportId &&
+          other.lastSyncError == this.lastSyncError &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -577,6 +683,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
   final Value<String> comment;
   final Value<String?> quantityNote;
   final Value<String> syncStatus;
+  final Value<String?> idempotencyKey;
+  final Value<String?> serverReportId;
+  final Value<String?> lastSyncError;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -589,6 +698,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
     this.comment = const Value.absent(),
     this.quantityNote = const Value.absent(),
     this.syncStatus = const Value.absent(),
+    this.idempotencyKey = const Value.absent(),
+    this.serverReportId = const Value.absent(),
+    this.lastSyncError = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -602,6 +714,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
     required String comment,
     this.quantityNote = const Value.absent(),
     this.syncStatus = const Value.absent(),
+    this.idempotencyKey = const Value.absent(),
+    this.serverReportId = const Value.absent(),
+    this.lastSyncError = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -622,6 +737,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
     Expression<String>? comment,
     Expression<String>? quantityNote,
     Expression<String>? syncStatus,
+    Expression<String>? idempotencyKey,
+    Expression<String>? serverReportId,
+    Expression<String>? lastSyncError,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -635,6 +753,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
       if (comment != null) 'comment': comment,
       if (quantityNote != null) 'quantity_note': quantityNote,
       if (syncStatus != null) 'sync_status': syncStatus,
+      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
+      if (serverReportId != null) 'server_report_id': serverReportId,
+      if (lastSyncError != null) 'last_sync_error': lastSyncError,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -650,6 +771,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
     Value<String>? comment,
     Value<String?>? quantityNote,
     Value<String>? syncStatus,
+    Value<String?>? idempotencyKey,
+    Value<String?>? serverReportId,
+    Value<String?>? lastSyncError,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -663,6 +787,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
       comment: comment ?? this.comment,
       quantityNote: quantityNote ?? this.quantityNote,
       syncStatus: syncStatus ?? this.syncStatus,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+      serverReportId: serverReportId ?? this.serverReportId,
+      lastSyncError: lastSyncError ?? this.lastSyncError,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -696,6 +823,15 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
     if (syncStatus.present) {
       map['sync_status'] = Variable<String>(syncStatus.value);
     }
+    if (idempotencyKey.present) {
+      map['idempotency_key'] = Variable<String>(idempotencyKey.value);
+    }
+    if (serverReportId.present) {
+      map['server_report_id'] = Variable<String>(serverReportId.value);
+    }
+    if (lastSyncError.present) {
+      map['last_sync_error'] = Variable<String>(lastSyncError.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -719,6 +855,9 @@ class TaskReportDraftsCompanion extends UpdateCompanion<TaskReportDraftRow> {
           ..write('comment: $comment, ')
           ..write('quantityNote: $quantityNote, ')
           ..write('syncStatus: $syncStatus, ')
+          ..write('idempotencyKey: $idempotencyKey, ')
+          ..write('serverReportId: $serverReportId, ')
+          ..write('lastSyncError: $lastSyncError, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -1474,6 +1613,9 @@ typedef $$TaskReportDraftsTableCreateCompanionBuilder =
       required String comment,
       Value<String?> quantityNote,
       Value<String> syncStatus,
+      Value<String?> idempotencyKey,
+      Value<String?> serverReportId,
+      Value<String?> lastSyncError,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -1488,6 +1630,9 @@ typedef $$TaskReportDraftsTableUpdateCompanionBuilder =
       Value<String> comment,
       Value<String?> quantityNote,
       Value<String> syncStatus,
+      Value<String?> idempotencyKey,
+      Value<String?> serverReportId,
+      Value<String?> lastSyncError,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -1544,6 +1689,15 @@ class $$TaskReportDraftsTableFilterComposer extends Composer<_$LocalDatabase, $T
 
   ColumnFilters<String> get syncStatus =>
       $composableBuilder(column: $table.syncStatus, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get idempotencyKey =>
+      $composableBuilder(column: $table.idempotencyKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get serverReportId =>
+      $composableBuilder(column: $table.serverReportId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get lastSyncError =>
+      $composableBuilder(column: $table.lastSyncError, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -1603,6 +1757,15 @@ class $$TaskReportDraftsTableOrderingComposer extends Composer<_$LocalDatabase, 
   ColumnOrderings<String> get syncStatus =>
       $composableBuilder(column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get idempotencyKey =>
+      $composableBuilder(column: $table.idempotencyKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get serverReportId =>
+      $composableBuilder(column: $table.serverReportId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get lastSyncError =>
+      $composableBuilder(column: $table.lastSyncError, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -1635,6 +1798,15 @@ class $$TaskReportDraftsTableAnnotationComposer extends Composer<_$LocalDatabase
       $composableBuilder(column: $table.quantityNote, builder: (column) => column);
 
   GeneratedColumn<String> get syncStatus => $composableBuilder(column: $table.syncStatus, builder: (column) => column);
+
+  GeneratedColumn<String> get idempotencyKey =>
+      $composableBuilder(column: $table.idempotencyKey, builder: (column) => column);
+
+  GeneratedColumn<String> get serverReportId =>
+      $composableBuilder(column: $table.serverReportId, builder: (column) => column);
+
+  GeneratedColumn<String> get lastSyncError =>
+      $composableBuilder(column: $table.lastSyncError, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt => $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -1694,6 +1866,9 @@ class $$TaskReportDraftsTableTableManager
                 Value<String> comment = const Value.absent(),
                 Value<String?> quantityNote = const Value.absent(),
                 Value<String> syncStatus = const Value.absent(),
+                Value<String?> idempotencyKey = const Value.absent(),
+                Value<String?> serverReportId = const Value.absent(),
+                Value<String?> lastSyncError = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -1706,6 +1881,9 @@ class $$TaskReportDraftsTableTableManager
                 comment: comment,
                 quantityNote: quantityNote,
                 syncStatus: syncStatus,
+                idempotencyKey: idempotencyKey,
+                serverReportId: serverReportId,
+                lastSyncError: lastSyncError,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -1720,6 +1898,9 @@ class $$TaskReportDraftsTableTableManager
                 required String comment,
                 Value<String?> quantityNote = const Value.absent(),
                 Value<String> syncStatus = const Value.absent(),
+                Value<String?> idempotencyKey = const Value.absent(),
+                Value<String?> serverReportId = const Value.absent(),
+                Value<String?> lastSyncError = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -1732,6 +1913,9 @@ class $$TaskReportDraftsTableTableManager
                 comment: comment,
                 quantityNote: quantityNote,
                 syncStatus: syncStatus,
+                idempotencyKey: idempotencyKey,
+                serverReportId: serverReportId,
+                lastSyncError: lastSyncError,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,

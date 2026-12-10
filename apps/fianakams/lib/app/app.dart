@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api/api_client.dart';
 import '../core/config/app_config.dart';
 import '../core/ui/mode_banner.dart';
+import '../features/tasks/presentation/task_report_drafts_providers.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -32,8 +36,52 @@ class FianakamsApp extends ConsumerWidget {
       supportedLocales: const [_locale],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => ModeBannerFrame(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final content = ModeBannerFrame(child: child ?? const SizedBox.shrink());
+        if (config.mode != AppMode.localApi || !ApiClient.isAllowedLocalApiBaseUrl(config.apiBaseUrl)) {
+          return content;
+        }
+        return _LocalApiReportSyncLifecycle(child: content);
+      },
     );
+  }
+}
+
+/// Active la reprise automatique de la file de comptes rendus photo dès le démarrage
+/// et au retour au premier plan de l'application (strictement en mode `localApi`).
+class _LocalApiReportSyncLifecycle extends ConsumerStatefulWidget {
+  const _LocalApiReportSyncLifecycle({required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<_LocalApiReportSyncLifecycle> createState() => _LocalApiReportSyncLifecycleState();
+}
+
+class _LocalApiReportSyncLifecycleState extends ConsumerState<_LocalApiReportSyncLifecycle>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(taskReportSyncControllerProvider.notifier).onAppResumed());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(taskReportSyncControllerProvider);
+    return widget.child;
   }
 }
 

@@ -65,8 +65,7 @@ class TaskOverdueBadge extends StatelessWidget {
   Widget build(BuildContext context) => const FkStatusBadge(label: 'En retard', tone: FkTone.danger, icon: Icons.alarm);
 }
 
-/// Repère de brouillon local hors connexion : indique explicitement qu'aucune donnée ni photo
-/// fictive n'a été envoyée, sans promettre de synchronisation future dans ce mode.
+/// Repère de brouillon local / état d'envoi d'un compte rendu de tâche.
 class TaskReportDraftBadge extends StatelessWidget {
   const TaskReportDraftBadge({super.key, required this.draft});
   final TaskReportDraft draft;
@@ -74,11 +73,40 @@ class TaskReportDraftBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final photoCount = draft.photos.length;
-    final label = photoCount == 0
-        ? draft.status.shortLabel
-        : '${draft.status.shortLabel} · $photoCount photo${photoCount > 1 ? 's' : ''} '
-              'fictive${photoCount > 1 ? 's' : ''} (sur appareil, non envoyée${photoCount > 1 ? 's' : ''})';
-    return FkStatusBadge(label: label, tone: FkTone.warning, icon: Icons.cloud_off_outlined);
+    final confirmedCount = draft.photos.where((p) => p.status == PendingPhotoStatus.confirmed).length;
+    final (label, tone, icon) = switch (draft.status) {
+      TaskReportLocalStatus.localDraft => (
+        photoCount == 0
+            ? draft.status.shortLabel
+            : '${draft.status.shortLabel} · $photoCount photo${photoCount > 1 ? 's' : ''} '
+                  'fictive${photoCount > 1 ? 's' : ''} (sur appareil, non envoyée${photoCount > 1 ? 's' : ''})',
+        FkTone.warning,
+        Icons.cloud_off_outlined,
+      ),
+      TaskReportLocalStatus.queued => (
+        photoCount == 0
+            ? draft.status.shortLabel
+            : '${draft.status.shortLabel} · $confirmedCount/$photoCount photo${photoCount > 1 ? 's' : ''}',
+        FkTone.warning,
+        Icons.schedule_send_outlined,
+      ),
+      TaskReportLocalStatus.syncing => (
+        photoCount == 0
+            ? draft.status.shortLabel
+            : '${draft.status.shortLabel} · $confirmedCount/$photoCount photo${photoCount > 1 ? 's' : ''}',
+        FkTone.info,
+        Icons.sync,
+      ),
+      TaskReportLocalStatus.synced => (
+        photoCount == 0
+            ? draft.status.shortLabel
+            : '${draft.status.shortLabel} · $photoCount photo${photoCount > 1 ? 's' : ''} confirmée${photoCount > 1 ? 's' : ''}',
+        FkTone.success,
+        Icons.cloud_done_outlined,
+      ),
+      TaskReportLocalStatus.syncFailed => (draft.status.shortLabel, FkTone.danger, Icons.error_outline),
+    };
+    return FkStatusBadge(label: label, tone: tone, icon: icon);
   }
 }
 

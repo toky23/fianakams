@@ -98,6 +98,12 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
       showTaskReportDraftDialog(context, task: task, userId: userId, initialDraft: scopedDraft);
     }
 
+    final canSyncReports = ref.watch(canSyncTaskReportsProvider);
+    final syncUiState = ref.watch(taskReportSyncControllerProvider);
+    final pendingSyncCount = canSyncReports
+        ? reportDrafts.values.where((d) => d.needsSync || d.status == TaskReportLocalStatus.syncFailed).length
+        : 0;
+
     final singleFarm = scope?.single;
     final canPreviewRecurrence =
         ref.watch(canUseLocalRecurrencePreviewProvider) &&
@@ -163,6 +169,21 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                         ),
                         icon: const Icon(Icons.event_repeat, size: 18),
                         label: const Text('Aperçu récurrence'),
+                      ),
+                    if (pendingSyncCount > 0)
+                      FilledButton.icon(
+                        key: const Key('tasks-report-sync-button'),
+                        onPressed: syncUiState.syncing
+                            ? null
+                            : () => ref.read(taskReportSyncControllerProvider.notifier).syncPendingNow(),
+                        icon: Icon(syncUiState.syncing ? Icons.sync : Icons.cloud_upload_outlined, size: 18),
+                        label: Text(
+                          syncUiState.syncing
+                              ? 'Envoi en cours…'
+                              : syncUiState.backendReachable
+                              ? 'Envoyer ($pendingSyncCount en attente)'
+                              : 'API indisponible — reprise auto ($pendingSyncCount)',
+                        ),
                       ),
                   ],
                 ),

@@ -6,6 +6,7 @@ import '../auth/auth_session.dart';
 import '../config/app_config.dart';
 import '../errors/app_failure.dart';
 import '../local/demo_identity.dart';
+import 'binary_put_transport.dart';
 
 /// Ajoute `Authorization: Bearer` aux seules requêtes vers l'origine de l'API.
 class BearerTokenInterceptor extends Interceptor {
@@ -27,7 +28,18 @@ class BearerTokenInterceptor extends Interceptor {
 
 /// Client HTTP du contrat `contracts/openapi.yaml`. Convertit toute erreur en [AppFailure].
 class ApiClient {
-  ApiClient(this._dio);
+  ApiClient(this._dio, {Dio? binaryDio, BinaryPutTransport? webBinaryPut})
+    : _binaryDio =
+          binaryDio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 15),
+              sendTimeout: const Duration(seconds: 30),
+              receiveTimeout: const Duration(seconds: 15),
+              responseType: ResponseType.plain,
+            ),
+          ),
+      _webBinaryPut = webBinaryPut ?? createWebBinaryPutTransport();
 
   factory ApiClient.create({
     required Uri baseUrl,
@@ -50,11 +62,45 @@ class ApiClient {
   }
 
   final Dio _dio;
+  final Dio _binaryDio;
+  final BinaryPutTransport? _webBinaryPut;
+
+  Uri? get apiBaseUrl => _dio.options.baseUrl.isEmpty ? null : Uri.tryParse(_dio.options.baseUrl);
 
   @visibleForTesting
   Dio get dio => _dio;
 
+  @visibleForTesting
+  Dio get binaryDio => _binaryDio;
+
   static const maxPages = 50;
+
+  static bool isLoopbackHost(String host) {
+    final normalized = host.toLowerCase();
+    return normalized == '127.0.0.1' || normalized == 'localhost';
+  }
+
+  /// Vrai uniquement si [apiBaseUrl] désigne explicitement un serveur d'API local loopback
+  /// (`http://127.0.0.1:<port>` ou `http://localhost:<port>`, sans userInfo ni fragment).
+  /// Tout hôte non loopback est refusé pour le lot de synchronisation `local-api`.
+  static bool isAllowedLocalApiBaseUrl(Uri? apiBaseUrl) {
+    if (apiBaseUrl == null) return false;
+    if (apiBaseUrl.scheme != 'http') return false;
+    if (apiBaseUrl.host.isEmpty || apiBaseUrl.userInfo.isNotEmpty || apiBaseUrl.hasFragment) return false;
+    return isLoopbackHost(apiBaseUrl.host);
+  }
+
+  /// Valide qu'une URL présignée PUT respecte le schéma, l'absence de userInfo/fragment
+  /// et l'origine loopback locale attendue par rapport à [apiBaseUrl].
+  ///
+  /// En mode `local-api`, l'API locale et le listener privé PR 26 écoutent sur le loopback
+  /// (`127.0.0.1` / `localhost`, ports distincts > 0). Tout hôte non loopback est strictement refusé.
+  static bool isAllowedUploadUri({required Uri uploadUri, required Uri? apiBaseUrl}) {
+    if (!isAllowedLocalApiBaseUrl(apiBaseUrl)) return false;
+    if (uploadUri.scheme != 'http') return false;
+    if (uploadUri.host.isEmpty || uploadUri.userInfo.isNotEmpty || uploadUri.hasFragment) return false;
+    return isLoopbackHost(uploadUri.host) && uploadUri.port > 0;
+  }
 
   Future<Map<String, dynamic>> getJson(String path, {Map<String, String>? query}) async {
     try {
@@ -62,6 +108,91 @@ class ApiClient {
       final data = response.data;
       if (data is Map<String, dynamic>) return data;
       throw const ServerFailure();
+    } on DioException catch (error) {
+      throw _toFailure(error);
+    }
+  }
+
+  Future<Map<String, dynamic>> postJson(String path, {Object? body, Map<String, String>? headers}) async {
+    try {
+      final response = await _dio.post<Object?>(
+        path,
+        data: body,
+        options: Options(headers: {'content-type': 'application/json', ...?headers}),
+      );
+      final data = response.data;
+      if (data is Map<String, dynamic>) return data;
+      throw const ServerFailure();
+    } on DioException catch (error) {
+      throw _toFailure(error);
+    }
+  }
+
+  /// Construit la liste blanche stricte des en-têtes pour un `PUT` binaire présigné.
+  ///
+  /// - N'accepte que `image/jpeg` et `image/png`.
+  /// - Valide la cohérence de `content-length` lorsqu'il est fourni.
+  /// - Omet `content-length` lorsque [omitContentLength] est vrai (navigateur Web, qui le calcule).
+  /// - Ignore tout autre en-tête (aucune fuite possible de jeton ou d'en-tête inattendu).
+  static ({String contentType, Map<String, String> headers}) buildBinaryUploadHeaders({
+    required Map<String, String> rawHeaders,
+    required int byteLength,
+    required bool omitContentLength,
+  }) {
+    String? contentType;
+    String? contentLength;
+    for (final entry in rawHeaders.entries) {
+      final key = entry.key.toLowerCase();
+      if (key == 'content-type') contentType = entry.value.trim().toLowerCase();
+      if (key == 'content-length') contentLength = entry.value.trim();
+    }
+    if (contentType != 'image/jpeg' && contentType != 'image/png') {
+      throw const ServerFailure();
+    }
+    if (contentLength != null && contentLength != '$byteLength') {
+      throw const ServerFailure();
+    }
+    return (contentType: contentType!, headers: {if (!omitContentLength) 'content-length': '$byteLength'});
+  }
+
+  /// Transfère des octets binaires vers une URL présignée (stockage privé local PR 26)
+  /// sans jamais transmettre de jeton Bearer ni d'en-tête d'identité applicative :
+  /// - valide le schéma et l'origine loopback locale attendue ;
+  /// - sur le Web, utilise Fetch API (`redirect: 'error'`, `credentials: 'omit'`) afin de garantir
+  ///   le refus de redirection (contrairement à XHR/Dio Web) et laisser le navigateur calculer `Content-Length` ;
+  /// - hors Web (VM/mobile/desktop), utilise `_binaryDio` avec `followRedirects: false` et `Content-Length` explicite.
+  Future<void> putBinary(
+    Uri url, {
+    required Uint8List bytes,
+    required Map<String, String> headers,
+    @visibleForTesting bool? omitContentLength,
+  }) async {
+    if (!isAllowedUploadUri(uploadUri: url, apiBaseUrl: apiBaseUrl)) {
+      throw const ServerFailure();
+    }
+    final webTransport = _webBinaryPut;
+    final prepared = buildBinaryUploadHeaders(
+      rawHeaders: headers,
+      byteLength: bytes.length,
+      omitContentLength: omitContentLength ?? (webTransport != null || kIsWeb),
+    );
+    if (webTransport != null) {
+      await webTransport(url: url, bytes: bytes, contentType: prepared.contentType);
+      return;
+    }
+    try {
+      await _binaryDio.putUri<Object?>(
+        url,
+        data: bytes,
+        options: Options(
+          contentType: prepared.contentType,
+          headers: prepared.headers,
+          responseType: ResponseType.plain,
+          followRedirects: false,
+          maxRedirects: 0,
+          validateStatus: (status) => status != null && status >= 200 && status < 300,
+        ),
+      );
     } on DioException catch (error) {
       throw _toFailure(error);
     }

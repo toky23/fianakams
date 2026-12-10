@@ -98,17 +98,22 @@ class TaskReportDraftsRepository {
         ),
     ];
 
-    final savedRow = await _database.upsertTaskReportDraftWithPhotos(
-      draftId: _generateId(),
-      organizationId: task.organizationId,
-      farmId: task.farmId,
-      taskId: task.id,
-      userId: userId,
-      comment: comment,
-      quantityNote: normalizedQuantity == null || normalizedQuantity.isEmpty ? null : normalizedQuantity,
-      now: utcNow,
-      photos: companions,
-    );
+    final TaskReportDraftRow savedRow;
+    try {
+      savedRow = await _database.upsertTaskReportDraftWithPhotos(
+        draftId: _generateId(),
+        organizationId: task.organizationId,
+        farmId: task.farmId,
+        taskId: task.id,
+        userId: userId,
+        comment: comment,
+        quantityNote: normalizedQuantity == null || normalizedQuantity.isEmpty ? null : normalizedQuantity,
+        now: utcNow,
+        photos: companions,
+      );
+    } on DraftFrozenException {
+      throw const ConflictFailure();
+    }
     final savedPhotos = await _database.listPendingPhotoRows(
       organizationId: task.organizationId,
       userId: userId,
@@ -118,17 +123,160 @@ class TaskReportDraftsRepository {
   }
 
   /// Supprime le brouillon local et ses photos en attente dans le périmètre du compte et de la tâche.
+  /// Refuse si le brouillon a déjà été figé pour l'envoi ([ConflictFailure]).
   Future<void> deleteDraft({required TaskItem task, required String userId}) async {
     if (!canEditTaskReportDraft(task: task, currentUserId: userId)) {
       throw const PermissionFailure();
     }
-    await _database.deleteTaskReportDraft(
+    try {
+      await _database.deleteTaskReportDraft(
+        organizationId: task.organizationId,
+        userId: userId,
+        farmId: task.farmId,
+        taskId: task.id,
+      );
+    } on DraftFrozenException {
+      throw const ConflictFailure();
+    }
+  }
+
+  /// Met un brouillon local en attente d'envoi en figeant atomiquement son corps et sa clé
+  /// d'idempotence dans SQLite. Une mise en file répétée réutilise la même clé sans doublon.
+  Future<TaskReportDraft> queueDraftForSync({
+    required TaskItem task,
+    required String userId,
+    required DateTime now,
+  }) async {
+    if (!canEditTaskReportDraft(task: task, currentUserId: userId)) {
+      throw const PermissionFailure();
+    }
+    final queuedRow = await _database.queueTaskReportDraftAtomically(
       organizationId: task.organizationId,
       userId: userId,
       farmId: task.farmId,
       taskId: task.id,
+      updatedAt: now.toUtc(),
     );
+    if (queuedRow == null) {
+      throw const NotFoundFailure();
+    }
+    final photoRows = await _database.listPendingPhotoRows(
+      organizationId: task.organizationId,
+      userId: userId,
+      draftIds: [queuedRow.id],
+    );
+    return _draftFromRow(queuedRow, photoRows.map(_photoFromRow).toList(growable: false));
   }
+
+  /// Lit un brouillon précis dans son périmètre strict (sans exiger l'objet [TaskItem] complet).
+  Future<TaskReportDraft?> getByScope({
+    required String organizationId,
+    required String userId,
+    required String farmId,
+    required String taskId,
+  }) async {
+    final row = await _database.findTaskReportDraftRow(
+      organizationId: organizationId,
+      userId: userId,
+      farmId: farmId,
+      taskId: taskId,
+    );
+    if (row == null) return null;
+    final photoRows = await _database.listPendingPhotoRows(
+      organizationId: organizationId,
+      userId: userId,
+      draftIds: [row.id],
+    );
+    return _draftFromRow(row, photoRows.map(_photoFromRow).toList(growable: false));
+  }
+
+  /// Indique si ce compte a au moins un brouillon `queued`/`syncing` enregistré localement.
+  /// Ne retourne aucune donnée et ne permet jamais un envoi hors périmètre.
+  Future<bool> hasAnySyncableForUser(String userId) => _database.hasAnySyncableTaskReportDraftForUser(userId);
+
+  /// Liste les brouillons prêts à être envoyés ou repris (`queued` ou `syncing` interrompu)
+  /// dans le périmètre strict `(organizationId, userId, farmIds)`.
+  Future<List<TaskReportDraft>> listSyncableForScope({
+    required String organizationId,
+    required String userId,
+    required Set<String> farmIds,
+  }) async {
+    final all = await listForScope(organizationId: organizationId, userId: userId, farmIds: farmIds);
+    return all.values.where((draft) => draft.needsSync).toList(growable: false);
+  }
+
+  Future<void> markSyncing({required TaskReportDraft draft, required String idempotencyKey, required DateTime now}) =>
+      _database.updateTaskReportDraftSyncState(
+        organizationId: draft.organizationId,
+        userId: draft.userId,
+        farmId: draft.farmId,
+        taskId: draft.taskId,
+        syncStatus: TaskReportLocalStatus.syncing.storageValue,
+        idempotencyKey: Value(idempotencyKey),
+        lastSyncError: const Value(null),
+        updatedAt: now.toUtc(),
+      );
+
+  Future<void> markServerReportSubmitted({
+    required TaskReportDraft draft,
+    required String serverReportId,
+    required DateTime now,
+  }) => _database.updateTaskReportDraftSyncState(
+    organizationId: draft.organizationId,
+    userId: draft.userId,
+    farmId: draft.farmId,
+    taskId: draft.taskId,
+    syncStatus: TaskReportLocalStatus.syncing.storageValue,
+    serverReportId: Value(serverReportId),
+    lastSyncError: const Value(null),
+    updatedAt: now.toUtc(),
+  );
+
+  Future<void> markPhotoStatus({
+    required TaskReportDraft draft,
+    required String photoId,
+    required PendingPhotoStatus status,
+  }) => _database.updatePendingPhotoUploadStatus(
+    organizationId: draft.organizationId,
+    userId: draft.userId,
+    farmId: draft.farmId,
+    taskId: draft.taskId,
+    photoId: photoId,
+    uploadStatus: status.storageValue,
+  );
+
+  Future<void> markSynced({required TaskReportDraft draft, required DateTime now}) =>
+      _database.updateTaskReportDraftSyncState(
+        organizationId: draft.organizationId,
+        userId: draft.userId,
+        farmId: draft.farmId,
+        taskId: draft.taskId,
+        syncStatus: TaskReportLocalStatus.synced.storageValue,
+        lastSyncError: const Value(null),
+        updatedAt: now.toUtc(),
+      );
+
+  Future<void> markRetryLater({required TaskReportDraft draft, required String errorMessage, required DateTime now}) =>
+      _database.updateTaskReportDraftSyncState(
+        organizationId: draft.organizationId,
+        userId: draft.userId,
+        farmId: draft.farmId,
+        taskId: draft.taskId,
+        syncStatus: TaskReportLocalStatus.queued.storageValue,
+        lastSyncError: Value(errorMessage),
+        updatedAt: now.toUtc(),
+      );
+
+  Future<void> markSyncFailed({required TaskReportDraft draft, required String errorMessage, required DateTime now}) =>
+      _database.updateTaskReportDraftSyncState(
+        organizationId: draft.organizationId,
+        userId: draft.userId,
+        farmId: draft.farmId,
+        taskId: draft.taskId,
+        syncStatus: TaskReportLocalStatus.syncFailed.storageValue,
+        lastSyncError: Value(errorMessage),
+        updatedAt: now.toUtc(),
+      );
 
   /// Fabrique un objet [PendingTaskPhoto] local avec identifiant unique avant sauvegarde.
   PendingTaskPhoto createPendingPhoto({
@@ -158,6 +306,9 @@ class TaskReportDraftsRepository {
     photos: List.unmodifiable(photos),
     createdAt: row.createdAt.toUtc(),
     updatedAt: row.updatedAt.toUtc(),
+    idempotencyKey: row.idempotencyKey,
+    serverReportId: row.serverReportId,
+    lastSyncError: row.lastSyncError,
   );
 
   static PendingTaskPhoto _photoFromRow(PendingTaskReportPhotoRow row) => PendingTaskPhoto(
