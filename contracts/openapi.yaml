@@ -400,6 +400,53 @@ paths:
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/review:
+    post:
+      operationId: reviewTaskReport
+      summary: Valider un compte rendu soumis ou demander une correction motivée
+      description: |
+        Réservé au responsable autorisé de la ferme (aucun accès employé en écriture).
+        Valider (`validated`) exige que toutes les photos soient confirmées (`ready`) et fait
+        passer la tâche à `done`. Demander une correction (`rejected`) exige un motif non vide
+        et fait passer la tâche à `in_progress`. Opération atomique : toute décision concurrente
+        ou déjà enregistrée renvoie 409 Conflict.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewTaskReportInput'
+      responses:
+        '200':
+          description: Décision enregistrée sur le compte rendu.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReport'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/BusinessRuleViolation'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
   /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/upload-url:
     post:
       operationId: createTaskReportPhotoUploadUrl
@@ -1378,6 +1425,9 @@ components:
           photos,
           validationStatus,
           submittedAt,
+          reviewedByUserId,
+          reviewedAt,
+          reviewNote,
         ]
       properties:
         id:
@@ -1408,6 +1458,32 @@ components:
           enum: [submitted, validated, rejected]
         submittedAt:
           $ref: '#/components/schemas/Timestamp'
+        reviewedByUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        reviewedAt:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        reviewNote:
+          oneOf:
+            - type: string
+              maxLength: 2000
+            - type: 'null'
+    ReviewTaskReportInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [validated, rejected]
+        reviewNote:
+          oneOf:
+            - type: string
+              maxLength: 2000
+            - type: 'null'
     TaskReportList:
       type: object
       additionalProperties: false

@@ -176,6 +176,14 @@ describe('contrat OpenAPI', () => {
     });
     expect(downloadGrant.status).toBe(200);
     validate('#/components/schemas/TaskReportPhotoDownloadResponse', downloadGrant.body);
+
+    const reviewed = await call(app, `${farmPath(FARM_HT, `tasks/${taskId}/reports`)}/review`, {
+      method: 'POST',
+      userId: ADMIN_A,
+      body: { decision: 'validated', reviewNote: 'Contrôle conforme.' },
+    });
+    expect(reviewed.status).toBe(200);
+    validate('#/components/schemas/TaskReport', reviewed.body);
   });
 
   it('les erreurs respectent le schéma Error', async () => {

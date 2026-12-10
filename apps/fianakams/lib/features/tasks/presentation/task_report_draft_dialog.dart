@@ -4,12 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme.dart';
 import '../../../core/domain/local_time.dart';
 import '../../../core/errors/app_failure.dart';
+import '../../../core/ui/formatters.dart';
 import '../../../core/ui/status_badge.dart';
 import '../../farms/presentation/farm_providers.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_item.dart';
 import '../domain/task_report_draft.dart';
+import '../domain/task_report_review.dart';
 import 'task_report_drafts_providers.dart';
+import 'task_report_review_providers.dart';
 
 /// Ouvre la saisie locale d'un brouillon de compte rendu et de ses photos fictives
 /// pour la personne effectivement assignée à la tâche. Aucun appel réseau n'est effectué.
@@ -231,8 +234,23 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
     final theme = Theme.of(context);
     final canSync = ref.watch(canSyncTaskReportsProvider);
     final syncUiState = ref.watch(taskReportSyncControllerProvider);
+    final serverReportAsync = canSync
+        ? ref.watch(
+            taskAssigneeServerReportProvider((
+              organizationId: widget.task.organizationId,
+              farmId: widget.task.farmId,
+              taskId: widget.task.id,
+              assigneeUserId: widget.userId,
+            )),
+          )
+        : const AsyncValue<ServerTaskReport?>.data(null);
+    // Ne jamais réutiliser une ancienne valeur lors d'un rechargement ou changement de périmètre.
+    final serverReport = !serverReportAsync.isLoading && !serverReportAsync.hasError && _isScopeStillActive()
+        ? serverReportAsync.value
+        : null;
+    final hasServerReport = serverReport != null;
     final currentStatus = widget.initialDraft?.status ?? TaskReportLocalStatus.localDraft;
-    final canEditFields = !_saving && (widget.initialDraft?.isEditable ?? true);
+    final canEditFields = !_saving && !hasServerReport && (widget.initialDraft?.isEditable ?? true);
     final canAddMore = canEditFields && _photos.length < taskReportMaxPhotosPerDraft;
     return AlertDialog(
       key: const Key('task-report-draft-dialog'),
@@ -277,6 +295,75 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
                   syncError,
                   key: const Key('task-report-sync-error'),
                   style: theme.textTheme.bodySmall?.copyWith(color: FkColors.danger),
+                ),
+              ],
+              if (serverReport != null && serverReport.validationStatus == TaskReportValidationStatus.rejected) ...[
+                const SizedBox(height: FkSpacing.md),
+                Container(
+                  key: const Key('task-report-assignee-correction-notice'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(FkSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: FkColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: FkColors.danger),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FkStatusBadge(
+                        label: 'Correction demandée par le responsable',
+                        tone: FkTone.danger,
+                        icon: Icons.edit_note_outlined,
+                      ),
+                      if (serverReport.reviewedAt case final decidedAt?) ...[
+                        const SizedBox(height: FkSpacing.xs),
+                        Text('Décision du ${formatTimestampUtc(decidedAt)}', style: theme.textTheme.bodySmall),
+                      ],
+                      if (serverReport.reviewNote case final note?) ...[
+                        const SizedBox(height: FkSpacing.xs),
+                        Text('Motif : $note', style: theme.textTheme.bodyMedium),
+                      ],
+                      const SizedBox(height: FkSpacing.xs),
+                      Text(
+                        'La version corrigée ne peut pas encore être renvoyée depuis cet écran : '
+                        'le renvoi d’une nouvelle version fera l’objet du prochain lot. '
+                        'Les décisions et photos déjà enregistrées sont conservées.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (serverReport != null &&
+                  serverReport.validationStatus == TaskReportValidationStatus.validated) ...[
+                const SizedBox(height: FkSpacing.md),
+                Container(
+                  key: const Key('task-report-assignee-validated-notice'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(FkSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: FkColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: FkColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FkStatusBadge(
+                        label: 'Validé par le responsable',
+                        tone: FkTone.success,
+                        icon: Icons.verified_outlined,
+                      ),
+                      if (serverReport.reviewedAt case final decidedAt?) ...[
+                        const SizedBox(height: FkSpacing.xs),
+                        Text('Validé le ${formatTimestampUtc(decidedAt)}', style: theme.textTheme.bodySmall),
+                      ],
+                      if (serverReport.reviewNote case final note?) ...[
+                        const SizedBox(height: FkSpacing.xs),
+                        Text('Remarque : $note', style: theme.textTheme.bodyMedium),
+                      ],
+                    ],
+                  ),
                 ),
               ],
               const SizedBox(height: FkSpacing.md),
@@ -422,7 +509,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
         ),
       ),
       actions: [
-        if (widget.initialDraft != null && (widget.initialDraft?.isEditable ?? true))
+        if (widget.initialDraft != null && !hasServerReport && (widget.initialDraft?.isEditable ?? true))
           TextButton(
             key: const Key('task-report-delete'),
             onPressed: _saving ? null : _delete,
@@ -440,7 +527,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
             onPressed: _saving ? null : () => _save(),
             child: const Text('Enregistrer le brouillon local'),
           ),
-        if (canSync && currentStatus != TaskReportLocalStatus.synced)
+        if (canSync && !hasServerReport && currentStatus != TaskReportLocalStatus.synced)
           FilledButton.icon(
             key: const Key('task-report-queue-sync'),
             onPressed: _saving ? null : () => _save(queueForSync: true),

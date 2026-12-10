@@ -16,6 +16,8 @@ import 'task_instructions_dialog.dart';
 import 'task_recurrence_preview_dialog.dart';
 import 'task_report_draft_dialog.dart';
 import 'task_report_drafts_providers.dart';
+import 'task_report_review_dialog.dart';
+import 'task_report_review_providers.dart';
 import 'task_views.dart';
 import 'tasks_providers.dart';
 
@@ -99,6 +101,22 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     }
 
     final canSyncReports = ref.watch(canSyncTaskReportsProvider);
+    final canReviewReports = ref.watch(canReviewTaskReportsProvider);
+    final managedFarmIds = scope == null
+        ? const <String>{}
+        : scope.farms.where((f) => f.isManager).map((f) => f.farm.id).toSet();
+    bool canReviewTask(TaskItem task) =>
+        canReviewReports &&
+        scopeReady &&
+        task.organizationId == organizationId &&
+        managedFarmIds.contains(task.farmId) &&
+        (task.status == TaskStatus.submitted || task.status == TaskStatus.done || task.status == TaskStatus.inProgress);
+    void openReview(TaskItem task) {
+      final userId = currentUserId;
+      if (userId == null || !canReviewTask(task)) return;
+      showTaskReportReviewDialog(context, task: task, reviewerUserId: userId);
+    }
+
     final syncUiState = ref.watch(taskReportSyncControllerProvider);
     final pendingSyncCount = canSyncReports
         ? reportDrafts.values.where((d) => d.needsSync || d.status == TaskReportLocalStatus.syncFailed).length
@@ -212,6 +230,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                         reportDrafts: reportDrafts,
                         canEditReportDraft: canEditTask,
                         onOpenReportDraft: scopeReady ? openDraft : null,
+                        canReviewReport: canReviewTask,
+                        onOpenReportReview: canReviewReports && scopeReady ? openReview : null,
                       ),
                     )
                   : TaskCardList(
@@ -222,6 +242,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       reportDrafts: reportDrafts,
                       canEditReportDraft: canEditTask,
                       onOpenReportDraft: scopeReady ? openDraft : null,
+                      canReviewReport: canReviewTask,
+                      onOpenReportReview: canReviewReports && scopeReady ? openReview : null,
                     ),
             ),
           ),

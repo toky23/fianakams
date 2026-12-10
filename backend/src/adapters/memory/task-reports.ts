@@ -2,6 +2,7 @@ import type { Task } from '../../modules/tasks/model.js';
 import {
   TaskReportSchema,
   type ConfirmTaskReportPhotoCommand,
+  type ReviewTaskReportCommand,
   type SubmitTaskReportCommand,
   type SubmitTaskReportResult,
   type TaskReport,
@@ -108,6 +109,9 @@ export function createMemoryTaskReportsRepository(tasks: Task[]): TaskReportsRep
       if (!report) {
         throw errors.notFound();
       }
+      if (report.validationStatus !== 'submitted') {
+        throw errors.conflict('Impossible de confirmer une photo sur un compte rendu déjà examiné.');
+      }
       const photoIndex = report.photos.findIndex((p) => p.id === command.photoId);
       if (photoIndex === -1) {
         throw errors.notFound();
@@ -127,6 +131,64 @@ export function createMemoryTaskReportsRepository(tasks: Task[]): TaskReportsRep
       const updatedPhotos = report.photos.map((p, i) => (i === photoIndex ? updatedPhoto : p));
       reportsByTask.set(key, { ...report, photos: updatedPhotos });
       return structuredClone(updatedPhoto);
+    },
+
+    async reviewReport(command: ReviewTaskReportCommand): Promise<TaskReport> {
+      const taskIndex = tasks.findIndex(
+        (t) =>
+          t.organizationId === command.organizationId &&
+          t.farmId === command.farmId &&
+          t.id === command.taskId,
+      );
+      if (taskIndex === -1) {
+        throw errors.notFound();
+      }
+      const task = tasks[taskIndex];
+      if (!task) {
+        throw errors.notFound();
+      }
+
+      const key = taskKey(command.organizationId, command.farmId, command.taskId);
+      const report = reportsByTask.get(key);
+      if (!report) {
+        throw errors.notFound();
+      }
+
+      if (report.validationStatus !== 'submitted' || task.status !== 'submitted') {
+        throw errors.conflict('Une décision a déjà été enregistrée sur ce compte rendu.');
+      }
+
+      if (
+        command.decision === 'rejected' &&
+        (!command.reviewNote || command.reviewNote.trim().length === 0)
+      ) {
+        throw errors.validation({
+          reviewNote: ['Un motif est obligatoire pour demander une correction.'],
+        });
+      }
+
+      if (command.decision === 'validated' && report.photos.some((p) => p.status !== 'ready')) {
+        throw errors.businessRule(
+          'Impossible de valider ce compte rendu tant que toutes les photos ne sont pas confirmées.',
+        );
+      }
+
+      const updatedReport = TaskReportSchema.parse({
+        ...report,
+        validationStatus: command.decision,
+        reviewedByUserId: command.reviewerUserId,
+        reviewedAt: command.reviewedAt,
+        reviewNote: command.reviewNote,
+      });
+
+      // Mise à jour atomique en mémoire du compte rendu et du statut de la tâche.
+      reportsByTask.set(key, structuredClone(updatedReport));
+      tasks[taskIndex] = {
+        ...task,
+        status: command.decision === 'validated' ? 'done' : 'in_progress',
+      };
+
+      return structuredClone(updatedReport);
     },
   };
 }
