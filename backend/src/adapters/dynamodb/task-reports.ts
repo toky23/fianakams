@@ -1,9 +1,11 @@
 import { TaskSchema, type Task } from '../../modules/tasks/model.js';
 import {
   TaskReportSchema,
+  type ConfirmTaskReportPhotoCommand,
   type SubmitTaskReportCommand,
   type SubmitTaskReportResult,
   type TaskReport,
+  type TaskReportPhoto,
   type TaskReportsRepository,
 } from '../../modules/tasks/report-model.js';
 import { errors } from '../../shared/errors.js';
@@ -379,6 +381,91 @@ export function createDynamoDbTaskReportsRepository(
 
         // Aucun conflit fonctionnel confirmé (course transitoire, throttling, erreur fournisseur) :
         // propager l'erreur opérationnelle d'origine (non convertie en 409 définitif).
+        throw error;
+      }
+    },
+
+    async confirmPhotoUpload(command: ConfirmTaskReportPhotoCommand): Promise<TaskReportPhoto> {
+      const org = UuidSchema.parse(command.organizationId);
+      const farm = UuidSchema.parse(command.farmId);
+      const taskId = UuidSchema.parse(command.taskId);
+      const photoId = UuidSchema.parse(command.photoId);
+      const userId = UuidSchema.parse(command.userId);
+
+      await requireAssignedTask(org, farm, taskId, userId);
+
+      const taskPk = farmPartitionKey(org, farm);
+      const reportSk = reportSortKey(taskId);
+      const existing = await options.client.getItem({
+        TableName: tasksTableName,
+        Key: { pk: taskPk, sk: reportSk },
+        ConsistentRead: true,
+      });
+      if (!existing.Item) {
+        throw errors.notFound();
+      }
+      const report = parseStoredReport(existing.Item, org, farm, taskId);
+      const photoIndex = report.photos.findIndex((p) => p.id === photoId);
+      if (photoIndex === -1) {
+        throw errors.notFound();
+      }
+      const photo = report.photos[photoIndex];
+      if (!photo) {
+        throw errors.notFound();
+      }
+      if (photo.status === 'ready') {
+        return photo;
+      }
+      if (photo.status === 'rejected') {
+        throw errors.businessRule('Impossible de confirmer une pièce jointe déjà rejetée.');
+      }
+
+      const updatedPhoto: TaskReportPhoto = { ...photo, status: 'ready' };
+
+      try {
+        await options.client.transactWriteItems({
+          TransactItems: [
+            {
+              Update: {
+                TableName: tasksTableName,
+                Key: { pk: taskPk, sk: reportSk },
+                UpdateExpression: `SET photos[${photoIndex}].#status = :ready`,
+                ConditionExpression: `attribute_exists(pk) AND photos[${photoIndex}].id = :photoId AND photos[${photoIndex}].#status = :pending`,
+                ExpressionAttributeNames: { '#status': 'status' },
+                ExpressionAttributeValues: {
+                  ':ready': 'ready',
+                  ':pending': 'pending_upload',
+                  ':photoId': photoId,
+                },
+              },
+            },
+          ],
+        });
+        return updatedPhoto;
+      } catch (error) {
+        if (!isTransactionCanceledError(error)) {
+          throw error;
+        }
+        await requireAssignedTask(org, farm, taskId, userId);
+        const afterCancel = await options.client.getItem({
+          TableName: tasksTableName,
+          Key: { pk: taskPk, sk: reportSk },
+          ConsistentRead: true,
+        });
+        if (!afterCancel.Item) {
+          throw errors.notFound();
+        }
+        const currentReport = parseStoredReport(afterCancel.Item, org, farm, taskId);
+        const currentPhoto = currentReport.photos.find((p) => p.id === photoId);
+        if (!currentPhoto) {
+          throw errors.notFound();
+        }
+        if (currentPhoto.status === 'ready') {
+          return currentPhoto;
+        }
+        if (currentPhoto.status === 'rejected') {
+          throw errors.businessRule('Impossible de confirmer une pièce jointe déjà rejetée.');
+        }
         throw error;
       }
     },

@@ -400,6 +400,122 @@ paths:
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/upload-url:
+    post:
+      operationId: createTaskReportPhotoUploadUrl
+      summary: Obtenir un lien signé de transfert privé pour une photo de compte rendu
+      description: |
+        Réservé à la personne assignée à la tâche. Renvoie une URL présignée PUT à
+        durée de vie courte ciblant la clé privée attribuée au serveur. Si la photo
+        est déjà confirmée (`ready`), `upload` vaut `null` afin d'éviter tout doublon
+        lors d'une reprise.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/PhotoId'
+      responses:
+        '200':
+          description: 'Autorisation de transfert privé (ou `upload: null` si déjà confirmée).'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReportPhotoUploadResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/BusinessRuleViolation'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/confirm:
+    post:
+      operationId: confirmTaskReportPhotoUpload
+      summary: Confirmer le transfert d'une photo après vérification binaire
+      description: |
+        Réservé à la personne assignée à la tâche. Vérifie la présence de l'objet
+        dans le stockage privé, sa taille exacte, son `Content-Type` et sa signature
+        binaire réelle (JPEG/PNG) avant de passer la photo à l'état `ready`. Idempotent
+        si la photo est déjà `ready`.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/PhotoId'
+      responses:
+        '200':
+          description: Pièce jointe confirmée et prête pour la consultation.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReportPhoto'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/BusinessRuleViolation'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/download-url:
+    get:
+      operationId: getTaskReportPhotoDownloadUrl
+      summary: Obtenir un lien signé de lecture privée d'une photo confirmée
+      description: |
+        Réservé au responsable de la ferme et à la personne assignée à la tâche.
+        Renvoie une URL présignée GET à durée de vie courte uniquement lorsque la
+        pièce jointe est confirmée (`ready`).
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/PhotoId'
+      responses:
+        '200':
+          description: Lien signé de lecture privée à durée de vie courte.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReportPhotoDownloadResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
   /v1/organizations/{organizationId}/farms/{farmId}/weather:
     get:
       operationId: getFarmWeather
@@ -652,6 +768,12 @@ components:
         $ref: '#/components/schemas/Uuid'
     TaskId:
       name: taskId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    PhotoId:
+      name: photoId
       in: path
       required: true
       schema:
@@ -1296,6 +1418,43 @@ components:
           maxItems: 1
           items:
             $ref: '#/components/schemas/TaskReport'
+    SignedAttachmentTransfer:
+      type: object
+      additionalProperties: false
+      required: [method, url, headers, expiresAt]
+      properties:
+        method:
+          type: string
+          enum: [PUT, GET]
+        url:
+          type: string
+          format: uri
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    TaskReportPhotoUploadResponse:
+      type: object
+      additionalProperties: false
+      required: [photo, upload]
+      properties:
+        photo:
+          $ref: '#/components/schemas/TaskReportPhoto'
+        upload:
+          oneOf:
+            - $ref: '#/components/schemas/SignedAttachmentTransfer'
+            - type: 'null'
+    TaskReportPhotoDownloadResponse:
+      type: object
+      additionalProperties: false
+      required: [photo, download]
+      properties:
+        photo:
+          $ref: '#/components/schemas/TaskReportPhoto'
+        download:
+          $ref: '#/components/schemas/SignedAttachmentTransfer'
     Notification:
       type: object
       additionalProperties: false
