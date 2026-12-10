@@ -5,6 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 part 'local_database.g.dart';
 
+/// Levée lorsque l'on tente de modifier ou supprimer un brouillon déjà figé pour l'envoi.
+class DraftFrozenException implements Exception {
+  const DraftFrozenException();
+}
+
 /// Table de diagnostic de l'étape 0 : prouve l'écriture et la relecture locales.
 /// Le cache métier et l'outbox (étape 4) la remplaceront.
 class StorageProbes extends Table {
@@ -25,6 +30,9 @@ class TaskReportDrafts extends Table {
   TextColumn get comment => text()();
   TextColumn get quantityNote => text().nullable()();
   TextColumn get syncStatus => text().withDefault(const Constant('local_draft'))();
+  TextColumn get idempotencyKey => text().nullable()();
+  TextColumn get serverReportId => text().nullable()();
+  TextColumn get lastSyncError => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 
@@ -63,7 +71,7 @@ class LocalDatabase extends _$LocalDatabase {
   LocalDatabase(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -72,6 +80,10 @@ class LocalDatabase extends _$LocalDatabase {
       if (from < 2) {
         await m.createTable(taskReportDrafts);
         await m.createTable(pendingTaskReportPhotos);
+      } else if (from < 3) {
+        await m.addColumn(taskReportDrafts, taskReportDrafts.idempotencyKey);
+        await m.addColumn(taskReportDrafts, taskReportDrafts.serverReportId);
+        await m.addColumn(taskReportDrafts, taskReportDrafts.lastSyncError);
       }
     },
     beforeOpen: (details) async {
@@ -151,6 +163,10 @@ class LocalDatabase extends _$LocalDatabase {
       farmId: farmId,
       taskId: taskId,
     );
+    if (existing != null &&
+        (existing.syncStatus != 'local_draft' || existing.idempotencyKey != null || existing.serverReportId != null)) {
+      throw const DraftFrozenException();
+    }
     final effectiveDraftId = existing?.id ?? draftId;
     final createdAt = existing?.createdAt ?? now;
     if (existing == null) {
@@ -181,6 +197,8 @@ class LocalDatabase extends _$LocalDatabase {
               comment: Value(comment),
               quantityNote: Value(quantityNote),
               syncStatus: const Value('local_draft'),
+              idempotencyKey: const Value(null),
+              lastSyncError: const Value(null),
               updatedAt: Value(now),
             ),
           );
@@ -214,13 +232,114 @@ class LocalDatabase extends _$LocalDatabase {
     ))!;
   });
 
+  /// Met à jour l'état de synchronisation d'un brouillon dans son périmètre strict.
+  Future<int> updateTaskReportDraftSyncState({
+    required String organizationId,
+    required String userId,
+    required String farmId,
+    required String taskId,
+    required String syncStatus,
+    Value<String?> idempotencyKey = const Value.absent(),
+    Value<String?> serverReportId = const Value.absent(),
+    Value<String?> lastSyncError = const Value.absent(),
+    required DateTime updatedAt,
+  }) =>
+      (update(taskReportDrafts)..where(
+            (t) =>
+                t.organizationId.equals(organizationId) &
+                t.userId.equals(userId) &
+                t.farmId.equals(farmId) &
+                t.taskId.equals(taskId),
+          ))
+          .write(
+            TaskReportDraftsCompanion(
+              syncStatus: Value(syncStatus),
+              idempotencyKey: idempotencyKey,
+              serverReportId: serverReportId,
+              lastSyncError: lastSyncError,
+              updatedAt: Value(updatedAt),
+            ),
+          );
+
+  /// Indique si ce compte possède au moins un brouillon en attente de synchronisation
+  /// (`queued` ou `syncing`) sur cet appareil. Utilisé au démarrage à froid pour savoir
+  /// s'il faut sonder `/v1/health` avant que le périmètre serveur (org/fermes) soit résolu.
+  Future<bool> hasAnySyncableTaskReportDraftForUser(String userId) async {
+    final rows =
+        await (select(taskReportDrafts)
+              ..where((t) => t.userId.equals(userId) & t.syncStatus.isIn(const ['queued', 'syncing']))
+              ..limit(1))
+            .get();
+    return rows.isNotEmpty;
+  }
+
+  /// Met à jour l'état de transfert d'une photo dans son périmètre strict.
+  Future<int> updatePendingPhotoUploadStatus({
+    required String organizationId,
+    required String userId,
+    required String farmId,
+    required String taskId,
+    required String photoId,
+    required String uploadStatus,
+  }) =>
+      (update(pendingTaskReportPhotos)..where(
+            (p) =>
+                p.id.equals(photoId) &
+                p.organizationId.equals(organizationId) &
+                p.userId.equals(userId) &
+                p.farmId.equals(farmId) &
+                p.taskId.equals(taskId),
+          ))
+          .write(PendingTaskReportPhotosCompanion(uploadStatus: Value(uploadStatus)));
+
+  /// Met un brouillon en file et fige atomiquement sa clé d'idempotence dans une seule transaction.
+  Future<TaskReportDraftRow?> queueTaskReportDraftAtomically({
+    required String organizationId,
+    required String userId,
+    required String farmId,
+    required String taskId,
+    required DateTime updatedAt,
+  }) => transaction(() async {
+    final existing = await findTaskReportDraftRow(
+      organizationId: organizationId,
+      userId: userId,
+      farmId: farmId,
+      taskId: taskId,
+    );
+    if (existing == null) return null;
+    if (existing.syncStatus == 'synced') return existing;
+    final stableKey = existing.idempotencyKey ?? 'report-${existing.id}';
+    await updateTaskReportDraftSyncState(
+      organizationId: organizationId,
+      userId: userId,
+      farmId: farmId,
+      taskId: taskId,
+      syncStatus: 'queued',
+      idempotencyKey: Value(stableKey),
+      lastSyncError: const Value(null),
+      updatedAt: updatedAt,
+    );
+    return findTaskReportDraftRow(organizationId: organizationId, userId: userId, farmId: farmId, taskId: taskId);
+  });
+
   /// Supprime le brouillon et ses photos en attente dans le périmètre strict du compte et de la tâche.
+  /// Refuse atomiquement toute suppression d'un brouillon déjà figé pour l'envoi.
   Future<int> deleteTaskReportDraft({
     required String organizationId,
     required String userId,
     required String farmId,
     required String taskId,
   }) => transaction(() async {
+    final existing = await findTaskReportDraftRow(
+      organizationId: organizationId,
+      userId: userId,
+      farmId: farmId,
+      taskId: taskId,
+    );
+    if (existing == null) return 0;
+    if (existing.syncStatus != 'local_draft' || existing.idempotencyKey != null || existing.serverReportId != null) {
+      throw const DraftFrozenException();
+    }
     await (delete(pendingTaskReportPhotos)..where(
           (p) =>
               p.organizationId.equals(organizationId) &

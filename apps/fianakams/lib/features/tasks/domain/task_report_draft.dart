@@ -19,10 +19,16 @@ const taskReportAllowedPhotoMimeTypes = {'image/jpeg', 'image/png'};
 
 /// État local d'un brouillon de compte rendu.
 ///
-/// La tranche 1 ne raccorde aucune écriture serveur : un brouillon local est enregistré
-/// uniquement sur cet appareil et n'est jamais présenté comme « synchronisé », « envoyé » ni « validé ».
+/// En mode local sans API, un brouillon reste uniquement `localDraft`.
+/// En mode `localApi` (et jamais en production `remote` tant que l'API AWS n'est pas branchée),
+/// il peut être mis en attente d'envoi (`queued`), transféré (`syncing`), puis marqué `synced`
+/// uniquement après confirmation serveur de toutes ses photos.
 enum TaskReportLocalStatus {
-  localDraft('Brouillon local · sur appareil, non envoyé', 'Brouillon local');
+  localDraft('Brouillon local · sur appareil, non envoyé', 'Brouillon local'),
+  queued('En attente de connexion · prêt à envoyer', 'En attente d’envoi'),
+  syncing('Envoi en cours vers l’API locale…', 'Envoi en cours'),
+  synced('Envoyé · photos confirmées', 'Envoyé'),
+  syncFailed('Échec d’envoi · action requise', 'Échec d’envoi');
 
   const TaskReportLocalStatus(this.detailLabel, this.shortLabel);
 
@@ -31,31 +37,42 @@ enum TaskReportLocalStatus {
 
   static TaskReportLocalStatus fromStorage(String value) => switch (value) {
     'local_draft' => TaskReportLocalStatus.localDraft,
+    'queued' => TaskReportLocalStatus.queued,
+    'syncing' => TaskReportLocalStatus.syncing,
+    'synced' => TaskReportLocalStatus.synced,
+    'sync_failed' => TaskReportLocalStatus.syncFailed,
     _ => TaskReportLocalStatus.localDraft,
   };
 
   String get storageValue => switch (this) {
     TaskReportLocalStatus.localDraft => 'local_draft',
+    TaskReportLocalStatus.queued => 'queued',
+    TaskReportLocalStatus.syncing => 'syncing',
+    TaskReportLocalStatus.synced => 'synced',
+    TaskReportLocalStatus.syncFailed => 'sync_failed',
   };
 }
 
-/// État local d'une photo fictive jointe hors connexion.
-///
-/// Indique explicitement que la photo est fictive, enregistrée sur cet appareil et non envoyée,
-/// sans promettre de synchronisation future dans ce mode.
+/// État local d'une photo jointe à un brouillon de compte rendu.
 enum PendingPhotoStatus {
-  pendingUpload('Photo fictive · sur appareil, non envoyée');
+  pendingUpload('Photo fictive · sur appareil, non envoyée'),
+  uploaded('Photo transférée · confirmation en attente'),
+  confirmed('Photo confirmée');
 
   const PendingPhotoStatus(this.label);
   final String label;
 
   static PendingPhotoStatus fromStorage(String value) => switch (value) {
     'pending_upload' => PendingPhotoStatus.pendingUpload,
+    'uploaded' => PendingPhotoStatus.uploaded,
+    'confirmed' => PendingPhotoStatus.confirmed,
     _ => PendingPhotoStatus.pendingUpload,
   };
 
   String get storageValue => switch (this) {
     PendingPhotoStatus.pendingUpload => 'pending_upload',
+    PendingPhotoStatus.uploaded => 'uploaded',
+    PendingPhotoStatus.confirmed => 'confirmed',
   };
 }
 
@@ -97,6 +114,9 @@ class TaskReportDraft {
     required this.photos,
     required this.createdAt,
     required this.updatedAt,
+    this.idempotencyKey,
+    this.serverReportId,
+    this.lastSyncError,
   });
 
   final String id;
@@ -110,6 +130,18 @@ class TaskReportDraft {
   final List<PendingTaskPhoto> photos;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? idempotencyKey;
+  final String? serverReportId;
+  final String? lastSyncError;
+
+  /// Vrai uniquement quand toutes les photos jointes ont été confirmées côté serveur.
+  bool get allPhotosConfirmed => photos.every((photo) => photo.status == PendingPhotoStatus.confirmed);
+
+  /// Vrai si le brouillon doit être (re)synchronisé au retour de la connexion.
+  bool get needsSync => status == TaskReportLocalStatus.queued || status == TaskReportLocalStatus.syncing;
+
+  /// Vrai si le brouillon peut encore être modifié localement (uniquement avant la première mise en file).
+  bool get isEditable => status == TaskReportLocalStatus.localDraft && idempotencyKey == null && serverReportId == null;
 
   /// Vrai uniquement si ce brouillon appartient exactement à la tâche, la ferme,
   /// l'entreprise et le compte indiqués.

@@ -136,7 +136,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
     });
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool queueForSync = false}) async {
     if (_saving) return;
     if (!_isScopeStillActive()) {
       _closeIfScopeChanged();
@@ -160,17 +160,28 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
         _closeIfScopeChanged();
         return;
       }
-      await ref
-          .read(taskReportDraftsRepositoryProvider)
-          .saveDraft(
-            task: widget.task,
-            userId: widget.userId,
-            comment: _comment.text,
-            quantityNote: _quantity.text,
-            photos: _photos,
-            now: ref.read(clockProvider)(),
-          );
-      ref.invalidate(taskReportDraftsProvider);
+      final draftsRepo = ref.read(taskReportDraftsRepositoryProvider);
+      final now = ref.read(clockProvider)();
+      final existing = widget.initialDraft;
+      if (existing == null || existing.isEditable) {
+        await draftsRepo.saveDraft(
+          task: widget.task,
+          userId: widget.userId,
+          comment: _comment.text,
+          quantityNote: _quantity.text,
+          photos: _photos,
+          now: now,
+        );
+      }
+      if (queueForSync && ref.read(canSyncTaskReportsProvider)) {
+        await draftsRepo.queueDraftForSync(task: widget.task, userId: widget.userId, now: now);
+        ref.invalidate(taskReportDraftsProvider);
+        if (_isScopeStillActive()) {
+          await ref.read(taskReportSyncControllerProvider.notifier).syncPendingNow();
+        }
+      } else {
+        ref.invalidate(taskReportDraftsProvider);
+      }
       if (mounted) Navigator.of(context).pop();
     } on ValidationFailure catch (error) {
       if (!mounted) return;
@@ -218,7 +229,11 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
     ref.listen(farmScopeProvider, (_, _) => _closeIfScopeChanged());
 
     final theme = Theme.of(context);
-    final canAddMore = !_saving && _photos.length < taskReportMaxPhotosPerDraft;
+    final canSync = ref.watch(canSyncTaskReportsProvider);
+    final syncUiState = ref.watch(taskReportSyncControllerProvider);
+    final currentStatus = widget.initialDraft?.status ?? TaskReportLocalStatus.localDraft;
+    final canEditFields = !_saving && (widget.initialDraft?.isEditable ?? true);
+    final canAddMore = canEditFields && _photos.length < taskReportMaxPhotosPerDraft;
     return AlertDialog(
       key: const Key('task-report-draft-dialog'),
       title: Text(widget.task.title),
@@ -231,21 +246,44 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
             children: [
               FkStatusBadge(
                 key: const Key('task-report-local-status'),
-                label: TaskReportLocalStatus.localDraft.detailLabel,
-                tone: FkTone.warning,
-                icon: Icons.cloud_off_outlined,
+                label: currentStatus.detailLabel,
+                tone: switch (currentStatus) {
+                  TaskReportLocalStatus.synced => FkTone.success,
+                  TaskReportLocalStatus.syncing => FkTone.info,
+                  TaskReportLocalStatus.syncFailed => FkTone.danger,
+                  TaskReportLocalStatus.localDraft || TaskReportLocalStatus.queued => FkTone.warning,
+                },
+                icon: switch (currentStatus) {
+                  TaskReportLocalStatus.synced => Icons.cloud_done_outlined,
+                  TaskReportLocalStatus.syncing => Icons.sync,
+                  TaskReportLocalStatus.syncFailed => Icons.error_outline,
+                  TaskReportLocalStatus.queued => Icons.schedule_send_outlined,
+                  TaskReportLocalStatus.localDraft => Icons.cloud_off_outlined,
+                },
               ),
               const SizedBox(height: FkSpacing.sm),
               Text(
-                'Brouillon enregistré uniquement sur cet appareil pour votre compte. '
-                'Les photos jointes ici sont fictives, enregistrées sur l’appareil et non envoyées.',
+                canSync
+                    ? 'Brouillon conservé sur cet appareil pour votre compte. '
+                          'Vous pouvez le mettre en attente hors connexion : il sera envoyé à l’API locale '
+                          'et confirmé dès le retour de la connexion.'
+                    : 'Brouillon enregistré uniquement sur cet appareil pour votre compte. '
+                          'Les photos jointes ici sont fictives, enregistrées sur l’appareil et non envoyées.',
                 style: theme.textTheme.bodySmall,
               ),
+              if (widget.initialDraft?.lastSyncError case final syncError?) ...[
+                const SizedBox(height: FkSpacing.xs),
+                Text(
+                  syncError,
+                  key: const Key('task-report-sync-error'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: FkColors.danger),
+                ),
+              ],
               const SizedBox(height: FkSpacing.md),
               TextField(
                 key: const Key('task-report-comment-field'),
                 controller: _comment,
-                enabled: !_saving,
+                enabled: canEditFields,
                 minLines: 3,
                 maxLines: 5,
                 maxLength: taskReportCommentMaxLength,
@@ -262,7 +300,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
               TextField(
                 key: const Key('task-report-quantity-field'),
                 controller: _quantity,
-                enabled: !_saving,
+                enabled: canEditFields,
                 maxLength: taskReportQuantityMaxLength,
                 onChanged: (_) {
                   if (_error != null) setState(() => _error = null);
@@ -343,8 +381,16 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
                                         ),
                                         FkStatusBadge(
                                           label: photo.status.label,
-                                          tone: FkTone.warning,
-                                          icon: Icons.phone_android_outlined,
+                                          tone: switch (photo.status) {
+                                            PendingPhotoStatus.confirmed => FkTone.success,
+                                            PendingPhotoStatus.uploaded => FkTone.info,
+                                            PendingPhotoStatus.pendingUpload => FkTone.warning,
+                                          },
+                                          icon: switch (photo.status) {
+                                            PendingPhotoStatus.confirmed => Icons.check_circle_outline,
+                                            PendingPhotoStatus.uploaded => Icons.cloud_upload_outlined,
+                                            PendingPhotoStatus.pendingUpload => Icons.phone_android_outlined,
+                                          },
                                         ),
                                       ],
                                     ),
@@ -354,7 +400,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
                               IconButton(
                                 key: Key('task-report-remove-photo-${photo.id}'),
                                 tooltip: 'Retirer cette photo fictive',
-                                onPressed: _saving ? null : () => _removePhoto(photo.id),
+                                onPressed: canEditFields ? () => _removePhoto(photo.id) : null,
                                 icon: const Icon(Icons.delete_outline, size: 20),
                               ),
                             ],
@@ -376,7 +422,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
         ),
       ),
       actions: [
-        if (widget.initialDraft != null)
+        if (widget.initialDraft != null && (widget.initialDraft?.isEditable ?? true))
           TextButton(
             key: const Key('task-report-delete'),
             onPressed: _saving ? null : _delete,
@@ -388,11 +434,22 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
           child: const Text('Fermer'),
         ),
-        FilledButton(
-          key: const Key('task-report-save'),
-          onPressed: _saving ? null : _save,
-          child: const Text('Enregistrer le brouillon local'),
-        ),
+        if (canEditFields)
+          OutlinedButton(
+            key: const Key('task-report-save'),
+            onPressed: _saving ? null : () => _save(),
+            child: const Text('Enregistrer le brouillon local'),
+          ),
+        if (canSync && currentStatus != TaskReportLocalStatus.synced)
+          FilledButton.icon(
+            key: const Key('task-report-queue-sync'),
+            onPressed: _saving ? null : () => _save(queueForSync: true),
+            icon: Icon(
+              syncUiState.backendReachable ? Icons.cloud_upload_outlined : Icons.schedule_send_outlined,
+              size: 18,
+            ),
+            label: Text(syncUiState.backendReachable ? 'Envoyer vers l’API locale' : 'Mettre en attente d’envoi'),
+          ),
       ],
     );
   }

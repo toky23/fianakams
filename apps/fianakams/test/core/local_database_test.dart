@@ -269,4 +269,94 @@ void main() {
     expect(photos.single.sizeBytes, fictitiousPngBytes.length);
     expect(photos.single.bytes, fictitiousPngBytes);
   });
+
+  test(
+    'migration v2 -> v3 sur fichier SQLite : conserve les brouillons existants et ajoute les colonnes de sync',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('fianakams_migration_v2_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/local_v2.sqlite');
+
+      // Crée une vraie base v2 avec un brouillon existant (sans les colonnes v3).
+      final v2 = _V2DraftDatabase(NativeDatabase(file));
+      final epoch = DateTime.utc(2026, 11, 2, 9, 0).millisecondsSinceEpoch ~/ 1000;
+      await v2.customStatement(
+        'INSERT INTO task_report_drafts (id, organization_id, farm_id, task_id, user_id, comment, quantity_note, sync_status, created_at, updated_at) '
+        "VALUES ('draft-v2', 'org-1', 'farm-1', 'task-1', 'user-1', 'Avant migration v3', NULL, 'local_draft', $epoch, $epoch);",
+      );
+      await v2.close();
+
+      // Ouvre avec LocalDatabase v3 : déclenche onUpgrade(2 -> 3).
+      final v3 = LocalDatabase(NativeDatabase(file));
+      addTearDown(v3.close);
+
+      final row = await v3.findTaskReportDraftRow(
+        organizationId: 'org-1',
+        userId: 'user-1',
+        farmId: 'farm-1',
+        taskId: 'task-1',
+      );
+      expect(row, isNotNull);
+      expect(row!.id, 'draft-v2');
+      expect(row.comment, 'Avant migration v3');
+      expect(row.idempotencyKey, isNull);
+      expect(row.serverReportId, isNull);
+      expect(row.lastSyncError, isNull);
+    },
+  );
+}
+
+/// Reproduit exactement le schéma version 2 de `LocalDatabase` pour tester la migration v2 -> v3.
+class _V2DraftDatabase extends GeneratedDatabase {
+  _V2DraftDatabase(super.executor);
+
+  @override
+  int get schemaVersion => 2;
+
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement(
+        'CREATE TABLE storage_probes ('
+        'id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
+        'label TEXT NOT NULL, '
+        'created_at INTEGER NOT NULL'
+        ');',
+      );
+      await customStatement(
+        'CREATE TABLE task_report_drafts ('
+        'id TEXT NOT NULL PRIMARY KEY, '
+        'organization_id TEXT NOT NULL, '
+        'farm_id TEXT NOT NULL, '
+        'task_id TEXT NOT NULL, '
+        'user_id TEXT NOT NULL, '
+        'comment TEXT NOT NULL, '
+        'quantity_note TEXT NULL, '
+        "sync_status TEXT NOT NULL DEFAULT 'local_draft', "
+        'created_at INTEGER NOT NULL, '
+        'updated_at INTEGER NOT NULL, '
+        'UNIQUE(organization_id, user_id, task_id)'
+        ');',
+      );
+      await customStatement(
+        'CREATE TABLE pending_task_report_photos ('
+        'id TEXT NOT NULL PRIMARY KEY, '
+        'draft_id TEXT NOT NULL REFERENCES task_report_drafts(id) ON DELETE CASCADE, '
+        'organization_id TEXT NOT NULL, '
+        'farm_id TEXT NOT NULL, '
+        'task_id TEXT NOT NULL, '
+        'user_id TEXT NOT NULL, '
+        'file_name TEXT NOT NULL, '
+        'mime_type TEXT NOT NULL, '
+        'size_bytes INTEGER NOT NULL, '
+        'bytes BLOB NOT NULL, '
+        "upload_status TEXT NOT NULL DEFAULT 'pending_upload', "
+        'created_at INTEGER NOT NULL'
+        ');',
+      );
+    },
+  );
 }
