@@ -205,6 +205,23 @@ export function createDynamoDbTaskReportsRepository(
     return task;
   }
 
+  async function readIdempotencyReplay(
+    idempPk: string,
+    idempSk: string,
+    expectedFingerprint: string,
+    org: string,
+    farm: string,
+    taskId: string,
+  ): Promise<TaskReport | null> {
+    const result = await options.client.getItem({
+      TableName: idempotencyTableName,
+      Key: { pk: idempPk, sk: idempSk },
+      ConsistentRead: true,
+    });
+    if (!result.Item) return null;
+    return parseIdempotencyItem(result.Item, expectedFingerprint, org, farm, taskId);
+  }
+
   return {
     async findReportByTask(
       organizationId: string,
@@ -236,20 +253,16 @@ export function createDynamoDbTaskReportsRepository(
       const idempPk = idempotencyPartitionKey(org, userId);
       const idempSk = idempotencySortKey(IDEMPOTENCY_ACTION_SUBMIT_REPORT, command.idempotencyKey);
 
-      const existingIdemp = await options.client.getItem({
-        TableName: idempotencyTableName,
-        Key: { pk: idempPk, sk: idempSk },
-        ConsistentRead: true,
-      });
-      if (existingIdemp.Item) {
-        const replayed = parseIdempotencyItem(
-          existingIdemp.Item,
-          command.payloadFingerprint,
-          org,
-          farm,
-          taskId,
-        );
-        return { kind: 'replayed', report: replayed };
+      const existingReplay = await readIdempotencyReplay(
+        idempPk,
+        idempSk,
+        command.payloadFingerprint,
+        org,
+        farm,
+        taskId,
+      );
+      if (existingReplay) {
+        return { kind: 'replayed', report: existingReplay };
       }
 
       if (task.status === 'done' || task.status === 'cancelled') {
@@ -323,20 +336,16 @@ export function createDynamoDbTaskReportsRepository(
         // Relecture forte : ne classer en 409 qu'un conflit fonctionnel confirmé.
         const currentTask = await requireAssignedTask(org, farm, taskId, userId);
 
-        const afterCancelIdemp = await options.client.getItem({
-          TableName: idempotencyTableName,
-          Key: { pk: idempPk, sk: idempSk },
-          ConsistentRead: true,
-        });
-        if (afterCancelIdemp.Item) {
-          const replayed = parseIdempotencyItem(
-            afterCancelIdemp.Item,
-            command.payloadFingerprint,
-            org,
-            farm,
-            taskId,
-          );
-          return { kind: 'replayed', report: replayed };
+        const replayedAfterCancel = await readIdempotencyReplay(
+          idempPk,
+          idempSk,
+          command.payloadFingerprint,
+          org,
+          farm,
+          taskId,
+        );
+        if (replayedAfterCancel) {
+          return { kind: 'replayed', report: replayedAfterCancel };
         }
 
         if (currentTask.status === 'done' || currentTask.status === 'cancelled') {
@@ -351,6 +360,20 @@ export function createDynamoDbTaskReportsRepository(
           ConsistentRead: true,
         });
         if (existingReport.Item || currentTask.status === 'submitted') {
+          // Les écritures (rapport, idempotence, statut) étant atomiques, si un rapport est
+          // constaté après une relecture d'idempotence vide, refaire une lecture forte de
+          // l'idempotence avant de conclure à un vrai conflit.
+          const replayedAfterReport = await readIdempotencyReplay(
+            idempPk,
+            idempSk,
+            command.payloadFingerprint,
+            org,
+            farm,
+            taskId,
+          );
+          if (replayedAfterReport) {
+            return { kind: 'replayed', report: replayedAfterReport };
+          }
           throw errors.conflict('Un compte rendu a déjà été soumis pour cette tâche.');
         }
 

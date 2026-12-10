@@ -262,6 +262,67 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
     expect(second.report).toEqual(cmd.report);
   });
 
+  it('refait une lecture forte d’idempotence si un rapport apparaît après une première relecture d’idempotence vide', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'todo',
+    });
+
+    const cmd = makeCommand({ idempotencyKey: 'course-fenetre-entre-lectures' });
+    let idempGets = 0;
+    let consistentIdempGets = 0;
+    let raceCommitted = false;
+
+    const winnerRepo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    const racingClient: DynamoDbTaskReportsClient = {
+      async getItem(input) {
+        if (input.TableName === IDEMP_TABLE) {
+          idempGets += 1;
+          if (input.ConsistentRead) consistentIdempGets += 1;
+          // 1re lecture (avant transaction) : vide.
+          // 2e lecture (1re relecture après TransactionCanceledException) : encore vide avant le commit gagnant.
+          if (idempGets === 2 && !raceCommitted) {
+            raceCommitted = true;
+            // Le gagnant committe atomiquement juste entre la 1re relecture d'idempotence et la lecture REPORT#.
+            const result = await sim.client.getItem(input);
+            await winnerRepo.submitReport(cmd);
+            return result;
+          }
+        }
+        return sim.client.getItem(input);
+      },
+      async transactWriteItems() {
+        throw createTransactionCanceledError();
+      },
+    };
+
+    const repo = createDynamoDbTaskReportsRepository({
+      client: racingClient,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    const result = await repo.submitReport(cmd);
+    expect(result.kind).toBe('replayed');
+    expect(result.report).toEqual(cmd.report);
+    // 1 avant transaction + 1 après annulation (vide) + 1 seconde lecture forte après constat du rapport.
+    expect(idempGets).toBe(3);
+    expect(consistentIdempGets).toBe(3);
+  });
+
   it('propage une TransactionCanceledException transitoire (course/throttling sans conflit confirmé) au lieu de renvoyer 409', async () => {
     const sim = createSimulatedDynamoDbTables();
     sim.seedTask({

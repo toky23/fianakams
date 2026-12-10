@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFixtureRepositories, loadFixtures } from '../src/adapters/memory/fixtures.js';
@@ -476,5 +476,49 @@ describe('serveur local HTTP : POST et reprise idempotente bout en bout', () => 
     const list = (await managerRead.json()) as { items: Array<{ id: string }> };
     expect(list.items).toHaveLength(1);
     expect(list.items[0]?.id).toBe(firstJson.id);
+  });
+
+  it('traite proprement une requête interrompue pendant la lecture du corps sans rejet non géré et reste utilisable', async () => {
+    const unhandledRejections: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandledRejections.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandledRejection);
+
+    try {
+      const port = (server.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => {
+        const clientReq = httpRequest({
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: reportPath(FARM_HT, TASK_HT_ASSIGNED),
+          headers: {
+            [LOCAL_USER_HEADER]: EMPLOYEE_HT,
+            'content-type': 'application/json',
+            'idempotency-key': 'http-aborted-body',
+            'content-length': '200',
+          },
+        });
+        clientReq.on('error', () => {
+          // Erreur attendue côté client après destruction volontaire de la socket.
+        });
+        clientReq.on('close', () => resolve());
+        clientReq.write('{"comment":"corps interrompu');
+        setTimeout(() => {
+          clientReq.destroy();
+        }, 20);
+      });
+
+      // Laisse le temps aux callbacks réseau/microtâches de se terminer.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(unhandledRejections).toEqual([]);
+
+      // Le serveur loopback reste parfaitement utilisable pour les requêtes suivantes.
+      const health = await fetch(`${baseUrl}/v1/health`);
+      expect(health.status).toBe(200);
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection);
+    }
   });
 });

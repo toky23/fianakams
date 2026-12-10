@@ -9,19 +9,34 @@ export const LOCAL_USER_HEADER = 'x-fianakams-local-user';
 
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-async function readJsonBody(
-  req: IncomingMessage,
-): Promise<
+type ReadJsonBodyResult =
   | { ok: true; body: unknown }
-  | { ok: false; error: ReturnType<typeof errors.validation>; closeConnection?: boolean }
-> {
+  | { ok: false; aborted: true }
+  | { ok: false; aborted?: false; error: ReturnType<typeof errors.validation>; closeConnection?: boolean };
+
+async function readJsonBody(req: IncomingMessage): Promise<ReadJsonBodyResult> {
   const declaredLength = Number(req.headers['content-length']);
   const chunks: Buffer[] = [];
   let totalBytes = 0;
   let tooLarge = Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BODY_BYTES;
 
-  await new Promise<void>((resolve, reject) => {
-    req.on('data', (chunk: Buffer | string) => {
+  const outcome = await new Promise<'end' | 'aborted'>((resolve) => {
+    let settled = false;
+    const finish = (result: 'end' | 'aborted') => {
+      if (settled) return;
+      settled = true;
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('aborted', onAbort);
+      req.off('error', onAbort);
+      req.off('close', onClose);
+      if (result === 'aborted') {
+        chunks.length = 0;
+      }
+      resolve(result);
+    };
+
+    const onData = (chunk: Buffer | string) => {
       if (tooLarge) return;
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buffer.length;
@@ -31,10 +46,33 @@ async function readJsonBody(
         return;
       }
       chunks.push(buffer);
-    });
-    req.once('end', resolve);
-    req.once('error', reject);
+    };
+
+    const onEnd = () => finish('end');
+    const onAbort = () => finish('aborted');
+    const onClose = () => {
+      finish(req.complete ? 'end' : 'aborted');
+    };
+
+    if (req.readableEnded) {
+      finish('end');
+      return;
+    }
+    if (req.destroyed || req.errored) {
+      finish('aborted');
+      return;
+    }
+
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('aborted', onAbort);
+    req.once('error', onAbort);
+    req.once('close', onClose);
   });
+
+  if (outcome === 'aborted') {
+    return { ok: false, aborted: true };
+  }
 
   if (tooLarge) {
     return {
@@ -87,6 +125,9 @@ export function createLocalRequestListener(app: App) {
       method === 'POST' || method === 'PATCH'
         ? await readJsonBody(req)
         : ({ ok: true, body: undefined } as const);
+    if (!parsedBody.ok && parsedBody.aborted) {
+      return;
+    }
     const response = parsedBody.ok
       ? await app.handle({
           method,
@@ -98,6 +139,9 @@ export function createLocalRequestListener(app: App) {
           identity: localIdentity(headers[LOCAL_USER_HEADER]),
         })
       : errorResponse(parsedBody.error, requestId);
+    if (res.destroyed || res.writableEnded) {
+      return;
+    }
     const responseHeaders =
       !parsedBody.ok && parsedBody.closeConnection
         ? { ...response.headers, connection: 'close' }
