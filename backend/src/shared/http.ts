@@ -11,9 +11,13 @@ export interface HttpRequest {
   readonly query: Readonly<Record<string, string | undefined>>;
   /** Noms d'en-têtes en minuscules. */
   readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly body?: unknown;
   readonly requestId: string;
   readonly identity: Identity | null;
 }
+
+/** Taille maximale d'un corps JSON accepté par les routes d'API (64 Kio, jamais d'octets photo). */
+export const MAX_JSON_BODY_BYTES = 64 * 1024;
 
 export interface HttpResponse {
   readonly status: number;

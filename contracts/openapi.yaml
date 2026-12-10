@@ -312,6 +312,94 @@ paths:
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports:
+    post:
+      operationId: submitTaskReport
+      summary: Soumettre le compte rendu d'une tâche assignée avec idempotence
+      description: |
+        Réservé à la personne assignée sur une tâche encore ouverte (`todo` ou
+        `in_progress`). Exige l'en-tête `Idempotency-Key` : une reprise avec la
+        même clé et le même contenu renvoie 200 avec le compte rendu existant sans
+        doublon ; la même clé avec un contenu différent répond 409. Les clés S3 des
+        photos sont attribuées côté serveur sous un préfixe privé et restent en état
+        `pending_upload` tant que le transfert binaire n'est pas finalisé.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskReportRequest'
+      responses:
+        '201':
+          description: Compte rendu enregistré et tâche passée à `submitted`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReport'
+        '200':
+          description: Reprise idempotente d'une soumission déjà enregistrée.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReport'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/BusinessRuleViolation'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    get:
+      operationId: listTaskReports
+      summary: Consulter le compte rendu d'une tâche (responsable de ferme ou assigné)
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Compte rendu de la tâche (vide tant qu'aucun n'est soumis).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskReportList'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
   /v1/organizations/{organizationId}/farms/{farmId}/weather:
     get:
       operationId: getFarmWeather
@@ -562,6 +650,22 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Uuid'
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clé d'idempotence stable fournie par le client pour éviter tout doublon lors d'une reprise.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
     Limit:
       name: limit
       in: query
@@ -601,6 +705,18 @@ components:
             $ref: '#/components/schemas/Error'
     NotFound:
       description: Objet absent ou inaccessible.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Conflit d'idempotence ou d'état (clé réutilisée avec un autre contenu ou compte rendu déjà soumis).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BusinessRuleViolation:
+      description: Opération refusée par une règle métier (ex. tâche déjà terminée ou annulée).
       content:
         application/json:
           schema:
@@ -1065,6 +1181,121 @@ components:
           type: string
           maxLength: 2000
           description: Consignes complémentaires de la tâche, en lecture seule. Champ facultatif, absent des anciennes réponses.
+    TaskReportPhotoInput:
+      type: object
+      additionalProperties: false
+      required: [id, fileName, mimeType, sizeBytes]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        mimeType:
+          type: string
+          enum: [image/jpeg, image/png]
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+    CreateTaskReportRequest:
+      type: object
+      additionalProperties: false
+      required: [comment]
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+        quantityNote:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/TaskReportPhotoInput'
+    TaskReportPhoto:
+      type: object
+      additionalProperties: false
+      required: [id, storageKey, fileName, mimeType, sizeBytes, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        storageKey:
+          type: string
+          minLength: 1
+          description: Clé S3 privée attribuée par le serveur sous le préfixe entreprise/ferme/tâche.
+        fileName:
+          type: string
+          minLength: 1
+        mimeType:
+          type: string
+          enum: [image/jpeg, image/png]
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+        status:
+          type: string
+          enum: [pending_upload, ready, rejected]
+    TaskReport:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          organizationId,
+          farmId,
+          taskId,
+          authorUserId,
+          comment,
+          quantityNote,
+          photos,
+          validationStatus,
+          submittedAt,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        taskId:
+          $ref: '#/components/schemas/Uuid'
+        authorUserId:
+          $ref: '#/components/schemas/Uuid'
+        comment:
+          type: string
+          maxLength: 2000
+        quantityNote:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/TaskReportPhoto'
+        validationStatus:
+          type: string
+          enum: [submitted, validated, rejected]
+        submittedAt:
+          $ref: '#/components/schemas/Timestamp'
+    TaskReportList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/TaskReport'
     Notification:
       type: object
       additionalProperties: false

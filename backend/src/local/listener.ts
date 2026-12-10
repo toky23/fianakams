@@ -1,12 +1,57 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { App } from '../app.js';
-import type { Identity } from '../shared/http.js';
+import { errors } from '../shared/errors.js';
+import { errorResponse, MAX_JSON_BODY_BYTES, type Identity } from '../shared/http.js';
 import { UuidSchema } from '../shared/schemas.js';
 
 export const LOCAL_USER_HEADER = 'x-fianakams-local-user';
 
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+async function readJsonBody(
+  req: IncomingMessage,
+): Promise<
+  | { ok: true; body: unknown }
+  | { ok: false; error: ReturnType<typeof errors.validation>; closeConnection?: boolean }
+> {
+  const declaredLength = Number(req.headers['content-length']);
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  let tooLarge = Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BODY_BYTES;
+
+  await new Promise<void>((resolve, reject) => {
+    req.on('data', (chunk: Buffer | string) => {
+      if (tooLarge) return;
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buffer.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(buffer);
+    });
+    req.once('end', resolve);
+    req.once('error', reject);
+  });
+
+  if (tooLarge) {
+    return {
+      ok: false,
+      error: errors.validation({ body: ['Corps de requête trop volumineux.'] }),
+      closeConnection: true,
+    };
+  }
+  if (totalBytes === 0) {
+    return { ok: true, body: undefined };
+  }
+  try {
+    return { ok: true, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown };
+  } catch {
+    return { ok: false, error: errors.validation({ body: ['Corps JSON invalide.'] }) };
+  }
+}
 
 /** Identité fictive acceptée uniquement par le serveur de développement, jamais par la Lambda. */
 export function localIdentity(headerValue: string | undefined): Identity | null {
@@ -36,14 +81,27 @@ export function createLocalRequestListener(app: App) {
     for (const [key, value] of Object.entries(req.headers)) {
       headers[key] = Array.isArray(value) ? value.join(',') : value;
     }
-    const response = await app.handle({
-      method: (req.method ?? 'GET').toUpperCase(),
-      path: url.pathname,
-      query: Object.fromEntries(url.searchParams.entries()),
-      headers,
-      requestId: randomUUID(),
-      identity: localIdentity(headers[LOCAL_USER_HEADER]),
-    });
-    res.writeHead(response.status, response.headers).end(JSON.stringify(response.body));
+    const method = (req.method ?? 'GET').toUpperCase();
+    const requestId = randomUUID();
+    const parsedBody =
+      method === 'POST' || method === 'PATCH'
+        ? await readJsonBody(req)
+        : ({ ok: true, body: undefined } as const);
+    const response = parsedBody.ok
+      ? await app.handle({
+          method,
+          path: url.pathname,
+          query: Object.fromEntries(url.searchParams.entries()),
+          headers,
+          body: parsedBody.body,
+          requestId,
+          identity: localIdentity(headers[LOCAL_USER_HEADER]),
+        })
+      : errorResponse(parsedBody.error, requestId);
+    const responseHeaders =
+      !parsedBody.ok && parsedBody.closeConnection
+        ? { ...response.headers, connection: 'close' }
+        : response.headers;
+    res.writeHead(response.status, responseHeaders).end(JSON.stringify(response.body));
   };
 }
