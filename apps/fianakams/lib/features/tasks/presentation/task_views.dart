@@ -121,6 +121,8 @@ class TaskTable extends StatelessWidget {
     this.reportDrafts = const {},
     this.canEditReportDraft,
     this.onOpenReportDraft,
+    this.canReviewReport,
+    this.onOpenReportReview,
   });
   final List<TaskItem> tasks;
 
@@ -143,6 +145,12 @@ class TaskTable extends StatelessWidget {
   /// Ouvre la saisie locale du brouillon de compte rendu pour une tâche éligible.
   final void Function(TaskItem task)? onOpenReportDraft;
 
+  /// Indique si le responsable courant peut examiner/valider le compte rendu serveur de cette tâche.
+  final bool Function(TaskItem task)? canReviewReport;
+
+  /// Ouvre l'examen responsable du compte rendu serveur d'une tâche éligible.
+  final void Function(TaskItem task)? onOpenReportReview;
+
   TaskReportDraft? _draftFor(TaskItem task) {
     final draft = reportDrafts[task.id];
     if (draft == null) return null;
@@ -156,7 +164,9 @@ class TaskTable extends StatelessWidget {
 
   bool _canEdit(TaskItem task) => onOpenReportDraft != null && (canEditReportDraft?.call(task) ?? false);
 
-  bool get _showReportColumn => tasks.any((t) => _canEdit(t) || _draftFor(t) != null);
+  bool _canReview(TaskItem task) => onOpenReportReview != null && (canReviewReport?.call(task) ?? false);
+
+  bool get _showReportColumn => tasks.any((t) => _canEdit(t) || _canReview(t) || _draftFor(t) != null);
 
   @override
   Widget build(BuildContext context) {
@@ -242,20 +252,33 @@ class TaskTable extends StatelessWidget {
   Widget _reportCell(TaskItem task) {
     final draft = _draftFor(task);
     final editable = _canEdit(task);
-    if (!editable && draft == null) return const Text('—');
+    final reviewable = _canReview(task);
+    if (!editable && !reviewable && draft == null) return const Text('—');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (draft != null) ...[
           TaskReportDraftBadge(key: Key('task-report-badge-${task.id}'), draft: draft),
-          if (editable) const SizedBox(width: FkSpacing.sm),
+          if (editable || reviewable) const SizedBox(width: FkSpacing.sm),
         ],
-        if (editable)
+        if (editable) ...[
           TextButton.icon(
             key: Key('task-report-open-${task.id}'),
             onPressed: () => onOpenReportDraft!(task),
             icon: const Icon(Icons.edit_note_outlined, size: 18),
             label: Text(draft == null ? 'Brouillon local' : 'Modifier'),
+          ),
+          if (reviewable) const SizedBox(width: FkSpacing.xs),
+        ],
+        if (reviewable)
+          TextButton.icon(
+            key: Key('task-report-review-open-${task.id}'),
+            onPressed: () => onOpenReportReview!(task),
+            icon: Icon(
+              task.status == TaskStatus.submitted ? Icons.fact_check_outlined : Icons.visibility_outlined,
+              size: 18,
+            ),
+            label: Text(task.status == TaskStatus.submitted ? 'Examiner' : 'Voir le compte rendu'),
           ),
       ],
     );
@@ -273,6 +296,8 @@ class TaskCardList extends StatelessWidget {
     this.reportDrafts = const {},
     this.canEditReportDraft,
     this.onOpenReportDraft,
+    this.canReviewReport,
+    this.onOpenReportReview,
   });
   final List<TaskItem> tasks;
   final String Function(String farmId)? farmLabel;
@@ -293,6 +318,12 @@ class TaskCardList extends StatelessWidget {
   /// Ouvre la saisie locale du brouillon de compte rendu pour une tâche éligible.
   final void Function(TaskItem task)? onOpenReportDraft;
 
+  /// Indique si le responsable courant peut examiner/valider le compte rendu serveur de cette tâche.
+  final bool Function(TaskItem task)? canReviewReport;
+
+  /// Ouvre l'examen responsable du compte rendu serveur d'une tâche éligible.
+  final void Function(TaskItem task)? onOpenReportReview;
+
   TaskReportDraft? _draftFor(TaskItem task) {
     final draft = reportDrafts[task.id];
     if (draft == null) return null;
@@ -305,6 +336,8 @@ class TaskCardList extends StatelessWidget {
   }
 
   bool _canEdit(TaskItem task) => onOpenReportDraft != null && (canEditReportDraft?.call(task) ?? false);
+
+  bool _canReview(TaskItem task) => onOpenReportReview != null && (canReviewReport?.call(task) ?? false);
 
   @override
   Widget build(BuildContext context) {
@@ -344,7 +377,9 @@ class TaskCardList extends StatelessWidget {
                               TaskReportDraftBadge(key: Key('task-report-badge-${task.id}'), draft: draft),
                           ],
                         ),
-                        if ((task.hasInstructionDetails && onOpenInstructions != null) || _canEdit(task))
+                        if ((task.hasInstructionDetails && onOpenInstructions != null) ||
+                            _canEdit(task) ||
+                            _canReview(task))
                           Padding(
                             padding: const EdgeInsets.only(top: FkSpacing.xs),
                             child: Wrap(
@@ -365,6 +400,22 @@ class TaskCardList extends StatelessWidget {
                                     icon: const Icon(Icons.edit_note_outlined, size: 18),
                                     label: Text(
                                       _draftFor(task) != null ? 'Modifier le brouillon' : 'Compte rendu hors connexion',
+                                    ),
+                                  ),
+                                if (_canReview(task))
+                                  TextButton.icon(
+                                    key: Key('task-report-review-open-${task.id}'),
+                                    onPressed: () => onOpenReportReview!(task),
+                                    icon: Icon(
+                                      task.status == TaskStatus.submitted
+                                          ? Icons.fact_check_outlined
+                                          : Icons.visibility_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      task.status == TaskStatus.submitted
+                                          ? 'Examiner le compte rendu'
+                                          : 'Voir le compte rendu',
                                     ),
                                   ),
                               ],

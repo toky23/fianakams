@@ -18,11 +18,14 @@ import type { Task, TasksRepository } from './model.js';
 import {
   CreateTaskReportInputSchema,
   IdempotencyKeySchema,
+  ReviewTaskReportInputSchema,
   TASK_REPORT_IDEMPOTENCY_TTL_SECONDS,
   buildPhotoStorageKey,
   computeReportPayloadFingerprint,
   deterministicReportId,
   normalizeQuantityNote,
+  normalizeReviewNote,
+  type TaskReport,
   type TaskReportPhoto,
   type TaskReportsRepository,
 } from './report-model.js';
@@ -63,17 +66,17 @@ export function tasksRoutes(
   now: () => Date = () => new Date(),
   attachments: AttachmentStorage = unavailableAttachmentStorage,
 ): Route[] {
-  async function requireReportPhoto(
+  async function requireReportAndPhoto(
     organizationId: string,
     farmId: string,
     taskId: string,
     photoId: string,
-  ): Promise<TaskReportPhoto> {
+  ): Promise<{ report: TaskReport; photo: TaskReportPhoto }> {
     const report = await taskReports.findReportByTask(organizationId, farmId, taskId);
     if (!report) throw errors.notFound();
     const photo = report.photos.find((item) => item.id === photoId);
     if (!photo) throw errors.notFound();
-    return photo;
+    return { report, photo };
   }
 
   return [
@@ -115,6 +118,9 @@ export function tasksRoutes(
           })),
           validationStatus: 'submitted' as const,
           submittedAt: submittedAt.toISOString(),
+          reviewedByUserId: null,
+          reviewedAt: null,
+          reviewNote: null,
         };
 
         const result = await taskReports.submitReport({
@@ -152,6 +158,31 @@ export function tasksRoutes(
     },
     {
       method: 'POST',
+      path: '/v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/review',
+      auth: true,
+      async handler({ request, params, identity }) {
+        const { organizationId, farmId, taskId } = parseOrThrow(TaskPathParamsSchema, params);
+        const context = await requireFarmAccess(organizations, farms, identity, organizationId, farmId);
+        if (!canManageFarm(context.access)) {
+          throw errors.forbidden(
+            'Seul le responsable autorisé de la ferme peut valider un compte rendu ou demander une correction.',
+          );
+        }
+        const input = parseOrThrow(ReviewTaskReportInputSchema, request.body);
+        const reviewed = await taskReports.reviewReport({
+          organizationId,
+          farmId,
+          taskId,
+          reviewerUserId: context.membership.userId,
+          decision: input.decision,
+          reviewNote: normalizeReviewNote(input.reviewNote),
+          reviewedAt: now().toISOString(),
+        });
+        return jsonResponse(200, reviewed, request.requestId);
+      },
+    },
+    {
+      method: 'POST',
       path: '/v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/reports/attachments/{photoId}/upload-url',
       auth: true,
       async handler({ request, params, identity }) {
@@ -164,7 +195,10 @@ export function tasksRoutes(
             'Seule la personne assignée à la tâche peut transférer une photo de compte rendu.',
           );
         }
-        const photo = await requireReportPhoto(organizationId, farmId, taskId, photoId);
+        const { report, photo } = await requireReportAndPhoto(organizationId, farmId, taskId, photoId);
+        if (report.validationStatus !== 'submitted') {
+          throw errors.conflict('Impossible de transférer une photo sur un compte rendu déjà examiné.');
+        }
         if (photo.status === 'ready') {
           return jsonResponse(200, { photo, upload: null }, request.requestId);
         }
@@ -195,7 +229,10 @@ export function tasksRoutes(
             'Seule la personne assignée à la tâche peut confirmer le transfert de cette photo.',
           );
         }
-        const photo = await requireReportPhoto(organizationId, farmId, taskId, photoId);
+        const { report, photo } = await requireReportAndPhoto(organizationId, farmId, taskId, photoId);
+        if (report.validationStatus !== 'submitted') {
+          throw errors.conflict('Impossible de confirmer une photo sur un compte rendu déjà examiné.');
+        }
         if (photo.status === 'ready') {
           return jsonResponse(200, photo, request.requestId);
         }
@@ -228,7 +265,7 @@ export function tasksRoutes(
             'Seuls le responsable de la ferme et la personne assignée peuvent consulter cette photo.',
           );
         }
-        const photo = await requireReportPhoto(organizationId, farmId, taskId, photoId);
+        const { photo } = await requireReportAndPhoto(organizationId, farmId, taskId, photoId);
         if (photo.status !== 'ready') {
           throw errors.conflict('La pièce jointe photo n’est pas encore prête pour la consultation.');
         }

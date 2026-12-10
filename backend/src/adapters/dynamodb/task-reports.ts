@@ -2,6 +2,7 @@ import { TaskSchema, type Task } from '../../modules/tasks/model.js';
 import {
   TaskReportSchema,
   type ConfirmTaskReportPhotoCommand,
+  type ReviewTaskReportCommand,
   type SubmitTaskReportCommand,
   type SubmitTaskReportResult,
   type TaskReport,
@@ -96,6 +97,22 @@ function stripStorageKeys(item: Record<string, unknown>): Record<string, unknown
   return domain;
 }
 
+/**
+ * Assure la rétrocompatibilité à la lecture des anciennes lignes DynamoDB (`REPORT#`) et
+ * anciens receipts d'idempotence (`IDEMP#`) écrits avant l'ajout des champs de décision :
+ * les champs absents (`undefined`) sont normalisés à `null` sans altérer aucune valeur existante.
+ */
+function normalizeLegacyReportFields(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  return {
+    ...record,
+    reviewedByUserId: record.reviewedByUserId === undefined ? null : record.reviewedByUserId,
+    reviewedAt: record.reviewedAt === undefined ? null : record.reviewedAt,
+    reviewNote: record.reviewNote === undefined ? null : record.reviewNote,
+  };
+}
+
 function parseStoredReport(
   item: Record<string, unknown>,
   expectedOrg: string,
@@ -107,7 +124,7 @@ function parseStoredReport(
   if (item.pk !== expectedPk || item.sk !== expectedSk) {
     throw new Error('Enregistrement DynamoDB de compte rendu incohérent avec sa clé.');
   }
-  const parsed = TaskReportSchema.safeParse(stripStorageKeys(item));
+  const parsed = TaskReportSchema.safeParse(normalizeLegacyReportFields(stripStorageKeys(item)));
   if (!parsed.success) {
     throw new Error('Enregistrement DynamoDB de compte rendu invalide.');
   }
@@ -152,7 +169,7 @@ function parseIdempotencyItem(
   if (item.payloadFingerprint !== expectedFingerprint) {
     throw errors.conflict('Cette clé d’idempotence a déjà été utilisée avec un autre contenu.');
   }
-  const parsed = TaskReportSchema.safeParse(item.report);
+  const parsed = TaskReportSchema.safeParse(normalizeLegacyReportFields(item.report));
   if (
     !parsed.success ||
     parsed.data.organizationId !== expectedOrg ||
@@ -405,6 +422,9 @@ export function createDynamoDbTaskReportsRepository(
         throw errors.notFound();
       }
       const report = parseStoredReport(existing.Item, org, farm, taskId);
+      if (report.validationStatus !== 'submitted') {
+        throw errors.conflict('Impossible de confirmer une photo sur un compte rendu déjà examiné.');
+      }
       const photoIndex = report.photos.findIndex((p) => p.id === photoId);
       if (photoIndex === -1) {
         throw errors.notFound();
@@ -430,11 +450,12 @@ export function createDynamoDbTaskReportsRepository(
                 TableName: tasksTableName,
                 Key: { pk: taskPk, sk: reportSk },
                 UpdateExpression: `SET photos[${photoIndex}].#status = :ready`,
-                ConditionExpression: `attribute_exists(pk) AND photos[${photoIndex}].id = :photoId AND photos[${photoIndex}].#status = :pending`,
+                ConditionExpression: `attribute_exists(pk) AND validationStatus = :submitted AND photos[${photoIndex}].id = :photoId AND photos[${photoIndex}].#status = :pending`,
                 ExpressionAttributeNames: { '#status': 'status' },
                 ExpressionAttributeValues: {
                   ':ready': 'ready',
                   ':pending': 'pending_upload',
+                  ':submitted': 'submitted',
                   ':photoId': photoId,
                 },
               },
@@ -456,6 +477,9 @@ export function createDynamoDbTaskReportsRepository(
           throw errors.notFound();
         }
         const currentReport = parseStoredReport(afterCancel.Item, org, farm, taskId);
+        if (currentReport.validationStatus !== 'submitted') {
+          throw errors.conflict('Impossible de confirmer une photo sur un compte rendu déjà examiné.');
+        }
         const currentPhoto = currentReport.photos.find((p) => p.id === photoId);
         if (!currentPhoto) {
           throw errors.notFound();
@@ -465,6 +489,156 @@ export function createDynamoDbTaskReportsRepository(
         }
         if (currentPhoto.status === 'rejected') {
           throw errors.businessRule('Impossible de confirmer une pièce jointe déjà rejetée.');
+        }
+        throw error;
+      }
+    },
+
+    async reviewReport(command: ReviewTaskReportCommand): Promise<TaskReport> {
+      const org = UuidSchema.parse(command.organizationId);
+      const farm = UuidSchema.parse(command.farmId);
+      const taskId = UuidSchema.parse(command.taskId);
+      const reviewerUserId = UuidSchema.parse(command.reviewerUserId);
+
+      if (
+        command.decision === 'rejected' &&
+        (!command.reviewNote || command.reviewNote.trim().length === 0)
+      ) {
+        throw errors.validation({
+          reviewNote: ['Un motif est obligatoire pour demander une correction.'],
+        });
+      }
+
+      const taskPk = farmPartitionKey(org, farm);
+      const taskSk = taskSortKey(taskId);
+      const reportSk = reportSortKey(taskId);
+
+      const [taskItem, reportItem] = await Promise.all([
+        options.client.getItem({
+          TableName: tasksTableName,
+          Key: { pk: taskPk, sk: taskSk },
+          ConsistentRead: true,
+        }),
+        options.client.getItem({
+          TableName: tasksTableName,
+          Key: { pk: taskPk, sk: reportSk },
+          ConsistentRead: true,
+        }),
+      ]);
+      if (!taskItem.Item || !reportItem.Item) {
+        throw errors.notFound();
+      }
+      const task = parseStoredTask(taskItem.Item, org, farm, taskId);
+      const report = parseStoredReport(reportItem.Item, org, farm, taskId);
+
+      if (report.validationStatus !== 'submitted' || task.status !== 'submitted') {
+        throw errors.conflict('Une décision a déjà été enregistrée sur ce compte rendu.');
+      }
+      if (command.decision === 'validated' && report.photos.some((p) => p.status !== 'ready')) {
+        throw errors.businessRule(
+          'Impossible de valider ce compte rendu tant que toutes les photos ne sont pas confirmées.',
+        );
+      }
+
+      const updatedReport = TaskReportSchema.parse({
+        ...report,
+        validationStatus: command.decision,
+        reviewedByUserId: reviewerUserId,
+        reviewedAt: command.reviewedAt,
+        reviewNote: command.reviewNote,
+      });
+
+      const photoReadyClauses =
+        command.decision === 'validated'
+          ? [
+              'size(photos) = :photoCount',
+              ...report.photos.map((_, idx) => `photos[${idx}].#status = :ready`),
+            ]
+          : [];
+      const reportCondition = [
+        'attribute_exists(pk)',
+        'validationStatus = :submitted',
+        ...photoReadyClauses,
+      ].join(' AND ');
+
+      const reportAttrNames: Record<string, string> =
+        command.decision === 'validated' && report.photos.length > 0 ? { '#status': 'status' } : {};
+      const reportAttrValues: Record<string, unknown> = {
+        ':decision': command.decision,
+        ':reviewer': reviewerUserId,
+        ':reviewedAt': command.reviewedAt,
+        ':reviewNote': command.reviewNote,
+        ':submitted': 'submitted',
+        ...(command.decision === 'validated'
+          ? {
+              ':photoCount': report.photos.length,
+              ...(report.photos.length > 0 ? { ':ready': 'ready' } : {}),
+            }
+          : {}),
+      };
+
+      const nextTaskStatus = command.decision === 'validated' ? 'done' : 'in_progress';
+
+      try {
+        await options.client.transactWriteItems({
+          TransactItems: [
+            {
+              Update: {
+                TableName: tasksTableName,
+                Key: { pk: taskPk, sk: reportSk },
+                UpdateExpression:
+                  'SET validationStatus = :decision, reviewedByUserId = :reviewer, reviewedAt = :reviewedAt, reviewNote = :reviewNote',
+                ConditionExpression: reportCondition,
+                ...(Object.keys(reportAttrNames).length > 0
+                  ? { ExpressionAttributeNames: reportAttrNames }
+                  : {}),
+                ExpressionAttributeValues: reportAttrValues,
+              },
+            },
+            {
+              Update: {
+                TableName: tasksTableName,
+                Key: { pk: taskPk, sk: taskSk },
+                UpdateExpression: 'SET #status = :nextTaskStatus',
+                ConditionExpression: 'attribute_exists(pk) AND #status = :submitted',
+                ExpressionAttributeNames: { '#status': 'status' },
+                ExpressionAttributeValues: {
+                  ':nextTaskStatus': nextTaskStatus,
+                  ':submitted': 'submitted',
+                },
+              },
+            },
+          ],
+        });
+        return updatedReport;
+      } catch (error) {
+        if (!isTransactionCanceledError(error)) {
+          throw error;
+        }
+        const [afterTaskItem, afterReportItem] = await Promise.all([
+          options.client.getItem({
+            TableName: tasksTableName,
+            Key: { pk: taskPk, sk: taskSk },
+            ConsistentRead: true,
+          }),
+          options.client.getItem({
+            TableName: tasksTableName,
+            Key: { pk: taskPk, sk: reportSk },
+            ConsistentRead: true,
+          }),
+        ]);
+        if (!afterTaskItem.Item || !afterReportItem.Item) {
+          throw errors.notFound();
+        }
+        const currentTask = parseStoredTask(afterTaskItem.Item, org, farm, taskId);
+        const currentReport = parseStoredReport(afterReportItem.Item, org, farm, taskId);
+        if (currentReport.validationStatus !== 'submitted' || currentTask.status !== 'submitted') {
+          throw errors.conflict('Une décision a déjà été enregistrée sur ce compte rendu.');
+        }
+        if (command.decision === 'validated' && currentReport.photos.some((p) => p.status !== 'ready')) {
+          throw errors.businessRule(
+            'Impossible de valider ce compte rendu tant que toutes les photos ne sont pas confirmées.',
+          );
         }
         throw error;
       }

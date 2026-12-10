@@ -27,6 +27,7 @@ export const unavailableRepositories: Repositories = {
     findReportByTask: async () => unavailable(),
     submitReport: async () => unavailable(),
     confirmPhotoUpload: async () => unavailable(),
+    reviewReport: async () => unavailable(),
   },
   notifications: { listForRecipient: async () => unavailable() },
   weatherRules: { listRules: async () => unavailable() },

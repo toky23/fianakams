@@ -4,6 +4,7 @@ import { TimestampSchema, UuidSchema } from '../../shared/schemas.js';
 
 export const TASK_REPORT_COMMENT_MAX_LENGTH = 2000;
 export const TASK_REPORT_QUANTITY_MAX_LENGTH = 200;
+export const TASK_REPORT_REVIEW_NOTE_MAX_LENGTH = 2000;
 export const TASK_REPORT_MAX_PHOTOS = 5;
 export const TASK_REPORT_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 128;
@@ -87,6 +88,30 @@ export const TaskReportPhotoSchema = z.strictObject({
 });
 export type TaskReportPhoto = z.infer<typeof TaskReportPhotoSchema>;
 
+const ReviewNoteSchema = z
+  .string()
+  .refine((value) => [...value].length <= TASK_REPORT_REVIEW_NOTE_MAX_LENGTH, {
+    message: `Maximum ${TASK_REPORT_REVIEW_NOTE_MAX_LENGTH} caractères.`,
+  });
+
+export const ReviewTaskReportInputSchema = z
+  .strictObject({
+    decision: z.enum(['validated', 'rejected']),
+    reviewNote: ReviewNoteSchema.nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    const trimmed = value.reviewNote?.trim() ?? '';
+    if (value.decision === 'rejected' && trimmed.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['reviewNote'],
+        message: 'Un motif est obligatoire pour demander une correction.',
+      });
+    }
+  });
+export type ReviewTaskReportInput = z.infer<typeof ReviewTaskReportInputSchema>;
+export type TaskReportReviewDecision = ReviewTaskReportInput['decision'];
+
 export const TaskReportSchema = z.strictObject({
   id: UuidSchema,
   organizationId: UuidSchema,
@@ -98,6 +123,9 @@ export const TaskReportSchema = z.strictObject({
   photos: z.array(TaskReportPhotoSchema),
   validationStatus: z.enum(['submitted', 'validated', 'rejected']),
   submittedAt: TimestampSchema,
+  reviewedByUserId: UuidSchema.nullable(),
+  reviewedAt: TimestampSchema.nullable(),
+  reviewNote: ReviewNoteSchema.nullable(),
 });
 export type TaskReport = z.infer<typeof TaskReportSchema>;
 
@@ -132,6 +160,13 @@ export function deterministicReportId(organizationId: string, farmId: string, ta
 
 /** Normalise `quantityNote` : chaîne vide ou blanche ramenée à `null`. */
 export function normalizeQuantityNote(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/** Normalise `reviewNote` : chaîne vide ou blanche ramenée à `null`. */
+export function normalizeReviewNote(value: string | null | undefined): string | null {
   if (value === undefined || value === null) return null;
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
@@ -179,6 +214,16 @@ export interface ConfirmTaskReportPhotoCommand {
   readonly userId: string;
 }
 
+export interface ReviewTaskReportCommand {
+  readonly organizationId: string;
+  readonly farmId: string;
+  readonly taskId: string;
+  readonly reviewerUserId: string;
+  readonly decision: TaskReportReviewDecision;
+  readonly reviewNote: string | null;
+  readonly reviewedAt: string;
+}
+
 export type SubmitTaskReportResult =
   | { readonly kind: 'created'; readonly report: TaskReport }
   | { readonly kind: 'replayed'; readonly report: TaskReport };
@@ -187,4 +232,5 @@ export interface TaskReportsRepository {
   findReportByTask(organizationId: string, farmId: string, taskId: string): Promise<TaskReport | null>;
   submitReport(command: SubmitTaskReportCommand): Promise<SubmitTaskReportResult>;
   confirmPhotoUpload(command: ConfirmTaskReportPhotoCommand): Promise<TaskReportPhoto>;
+  reviewReport(command: ReviewTaskReportCommand): Promise<TaskReport>;
 }

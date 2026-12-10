@@ -381,6 +381,9 @@ describe('API soumission de compte rendu de tâche avec idempotence', () => {
           confirmPhotoUpload: async () => {
             throw new Error('Non utilisé dans ce test.');
           },
+          reviewReport: async () => {
+            throw new Error('Non utilisé dans ce test.');
+          },
         },
       },
       weather: demoWeatherProvider(data.weatherDemo),
@@ -523,5 +526,160 @@ describe('serveur local HTTP : POST et reprise idempotente bout en bout', () => 
     } finally {
       process.off('unhandledRejection', onUnhandledRejection);
     }
+  });
+});
+
+describe('validation et demande de correction motivée par le responsable autorisé', () => {
+  it('bloque la validation tant que des photos sont en attente, puis valide atomiquement quand elles sont prêtes', async () => {
+    const { app, memoryAttachments } = await buildLocalApp();
+    const taskId = '00000000-0000-4000-8000-000000000801';
+    const photoId = '00000000-0000-4000-8000-000000009701';
+    const reportPath = farmPath(FARM_HT, `tasks/${taskId}/reports`);
+
+    const pngBytes = Buffer.alloc(68);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngBytes, 0);
+
+    // 1. L'employé soumet un compte rendu avec 1 photo encore pending_upload.
+    const submitted = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'review-validate-1' },
+      body: {
+        comment: 'Collecte réalisée sur le bâtiment A.',
+        quantityNote: '48 œufs',
+        photos: [
+          {
+            id: photoId,
+            fileName: 'collecte-fictive.png',
+            mimeType: 'image/png',
+            sizeBytes: pngBytes.length,
+          },
+        ],
+      },
+    });
+    expect(submitted.status).toBe(201);
+    expect(body(submitted).reviewedByUserId).toBeNull();
+    expect(body(submitted).reviewedAt).toBeNull();
+    expect(body(submitted).reviewNote).toBeNull();
+
+    // 2. Aucun accès employé en écriture de décision (403 FORBIDDEN).
+    const employeeAttempt = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      body: { decision: 'validated' },
+    });
+    expect(employeeAttempt.status).toBe(403);
+    expect(body(employeeAttempt).code).toBe('FORBIDDEN');
+
+    // 3. Cloisonnement ferme/organisation : un responsable d'une autre ferme/entreprise reçoit 404 uniforme.
+    const otherOrgAttempt = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: ADMIN_B,
+      body: { decision: 'validated' },
+    });
+    expect(otherOrgAttempt.status).toBe(404);
+    expect(body(otherOrgAttempt).code).toBe('NOT_FOUND');
+
+    // 4. Pas de validation quand des photos sont encore en attente (422 BUSINESS_RULE_VIOLATION).
+    const blockedValidation = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'validated', reviewNote: 'Tentative trop tôt' },
+    });
+    expect(blockedValidation.status).toBe(422);
+    expect(body(blockedValidation).code).toBe('BUSINESS_RULE_VIOLATION');
+
+    // 5. Confirmation de la photo puis validation par le responsable autorisé.
+    const firstPhoto = (body(submitted).photos as Array<{ storageKey: string }>)[0];
+    if (!firstPhoto) {
+      throw new Error('Photo attendue dans le rapport soumis');
+    }
+    const storageKey = firstPhoto.storageKey;
+    memoryAttachments.putRawObject(storageKey, pngBytes, 'image/png');
+    const confirmed = await call(app, `${reportPath}/attachments/${photoId}/confirm`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(confirmed.status).toBe(200);
+
+    const validated = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'validated', reviewNote: 'Quantité et photo vérifiées.' },
+    });
+    expect(validated.status).toBe(200);
+    expect(body(validated).validationStatus).toBe('validated');
+    expect(body(validated).reviewedByUserId).toBe(MANAGER_HT_CE);
+    expect(body(validated).reviewedAt).toBe(FIXED_NOW.toISOString());
+    expect(body(validated).reviewNote).toBe('Quantité et photo vérifiées.');
+
+    // La tâche est passée atomiquement à `done`.
+    const tasksAfter = await call(app, farmPath(FARM_HT, 'tasks'), { userId: MANAGER_HT_CE });
+    const updatedTask = (body(tasksAfter).items as Array<{ id: string; status: string }>).find(
+      (t) => t.id === taskId,
+    );
+    expect(updatedTask?.status).toBe('done');
+
+    // 6. Toute décision ultérieure renvoie 409 CONFLICT.
+    const secondDecision = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: ADMIN_A,
+      body: { decision: 'rejected', reviewNote: 'Trop tard' },
+    });
+    expect(secondDecision.status).toBe(409);
+    expect(body(secondDecision).code).toBe('CONFLICT');
+
+    // 7. Impossible d'uploader/confirmer sur un compte rendu déjà examiné (409 CONFLICT).
+    const uploadAfterReview = await call(app, `${reportPath}/attachments/${photoId}/upload-url`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(uploadAfterReview.status).toBe(409);
+  });
+
+  it('demande une correction motivée (motif obligatoire, tâche -> in_progress) et résiste aux décisions concurrentes', async () => {
+    const { app } = await buildLocalApp();
+    const taskId = '00000000-0000-4000-8000-000000000801';
+    const reportPath = farmPath(FARM_HT, `tasks/${taskId}/reports`);
+
+    const submitted = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'review-reject-1' },
+      body: { comment: 'Nettoyage partiel.', photos: [] },
+    });
+    expect(submitted.status).toBe(201);
+
+    // Motif vide ou blanc refusé en 400 VALIDATION_FAILED.
+    const missingNote = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'rejected', reviewNote: '   ' },
+    });
+    expect(missingNote.status).toBe(400);
+    expect(body(missingNote).code).toBe('VALIDATION_FAILED');
+
+    // Décisions concurrentes : exactement une gagne (200), l'autre reçoit 409 CONFLICT.
+    const [resA, resB] = await Promise.all([
+      call(app, `${reportPath}/review`, {
+        method: 'POST',
+        userId: MANAGER_HT_CE,
+        body: { decision: 'rejected', reviewNote: 'Préciser le lot et la quantité réelle.' },
+      }),
+      call(app, `${reportPath}/review`, {
+        method: 'POST',
+        userId: ADMIN_A,
+        body: { decision: 'validated', reviewNote: 'Validé' },
+      }),
+    ]);
+    expect([resA.status, resB.status].sort()).toEqual([200, 409]);
+
+    const winner = resA.status === 200 ? resA : resB;
+    const expectedTaskStatus = body(winner).validationStatus === 'validated' ? 'done' : 'in_progress';
+    const tasksAfter = await call(app, farmPath(FARM_HT, 'tasks'), { userId: MANAGER_HT_CE });
+    const updatedTask = (body(tasksAfter).items as Array<{ id: string; status: string }>).find(
+      (t) => t.id === taskId,
+    );
+    expect(updatedTask?.status).toBe(expectedTaskStatus);
   });
 });

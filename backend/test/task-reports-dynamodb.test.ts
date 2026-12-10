@@ -104,6 +104,7 @@ function createSimulatedDynamoDbTables() {
             const slot = photos?.[index];
             if (
               !existing ||
+              existing.validationStatus !== values[':submitted'] ||
               !photos ||
               !slot ||
               slot.id !== values[':photoId'] ||
@@ -117,6 +118,37 @@ function createSimulatedDynamoDbTables() {
               );
               t.set(k, { ...existing, photos: nextPhotos });
             });
+          } else if (
+            op.Update.UpdateExpression ===
+            'SET validationStatus = :decision, reviewedByUserId = :reviewer, reviewedAt = :reviewedAt, reviewNote = :reviewNote'
+          ) {
+            const photos = Array.isArray(existing?.photos)
+              ? (existing.photos as Array<Record<string, unknown>>)
+              : [];
+            const photoCountExpected = values[':photoCount'];
+            const readyExpected = values[':ready'];
+            if (
+              !existing ||
+              existing.validationStatus !== values[':submitted'] ||
+              (photoCountExpected !== undefined && photos.length !== photoCountExpected) ||
+              (readyExpected !== undefined && photos.some((p) => p.status !== readyExpected))
+            ) {
+              throw createTransactionCanceledError();
+            }
+            pendingWrites.push(() =>
+              t.set(k, {
+                ...existing,
+                validationStatus: values[':decision'],
+                reviewedByUserId: values[':reviewer'],
+                reviewedAt: values[':reviewedAt'],
+                reviewNote: values[':reviewNote'],
+              }),
+            );
+          } else if (op.Update.UpdateExpression === 'SET #status = :nextTaskStatus') {
+            if (!existing || existing.status !== values[':submitted']) {
+              throw createTransactionCanceledError();
+            }
+            pendingWrites.push(() => t.set(k, { ...existing, status: values[':nextTaskStatus'] }));
           } else {
             if (
               !existing ||
@@ -189,6 +221,9 @@ function makeCommand(overrides: Partial<SubmitTaskReportCommand> = {}): SubmitTa
       ],
       validationStatus: 'submitted',
       submittedAt: FIXED_NOW.toISOString(),
+      reviewedByUserId: null,
+      reviewedAt: null,
+      reviewNote: null,
     },
     expiresAtEpochSeconds: Math.floor(FIXED_NOW.getTime() / 1000) + 86400,
     ...overrides,
@@ -664,5 +699,194 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
       [PHOTO_ID, 'ready'],
       [photoId2, 'ready'],
     ]);
+  });
+
+  it('reviewReport refuse la validation si une photo est encore en attente, puis valide atomiquement et bloque les conflits', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'todo',
+    });
+    const repo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    await repo.submitReport(makeCommand());
+
+    // 1. Photo encore pending_upload -> 422 BUSINESS_RULE_VIOLATION.
+    await expect(
+      repo.reviewReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        reviewerUserId: MANAGER_HT_CE,
+        decision: 'validated',
+        reviewNote: null,
+        reviewedAt: FIXED_NOW.toISOString(),
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'BUSINESS_RULE_VIOLATION' });
+
+    // 2. Confirme la photo puis valide atomiquement (rapport + tâche).
+    await repo.confirmPhotoUpload({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      photoId: PHOTO_ID,
+      userId: EMPLOYEE_HT,
+    });
+
+    const reviewed = await repo.reviewReport({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      reviewerUserId: MANAGER_HT_CE,
+      decision: 'validated',
+      reviewNote: 'Conforme.',
+      reviewedAt: FIXED_NOW.toISOString(),
+    });
+    expect(reviewed.validationStatus).toBe('validated');
+    expect(reviewed.reviewedByUserId).toBe(MANAGER_HT_CE);
+    expect(reviewed.reviewNote).toBe('Conforme.');
+
+    const storedTask = await sim.client.getItem({
+      TableName: TASKS_TABLE,
+      Key: { pk: farmPartitionKey(ORG_A, FARM_HT), sk: taskSortKey(TASK_ID) },
+    });
+    expect(storedTask.Item?.status).toBe('done');
+
+    // 3. Décision concurrente/répétée -> 409 CONFLICT.
+    await expect(
+      repo.reviewReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        reviewerUserId: '00000000-0000-4000-8000-000000000001',
+        decision: 'rejected',
+        reviewNote: 'Conflit attendu.',
+        reviewedAt: FIXED_NOW.toISOString(),
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+  });
+
+  it('rétrocompatibilité : relit une ancienne ligne REPORT# sans champs de décision et les normalise à null', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'submitted',
+    });
+
+    const pk = farmPartitionKey(ORG_A, FARM_HT);
+    const sk = reportSortKey(TASK_ID);
+    // Ancienne ligne pré-PR28 : aucun des champs reviewedByUserId / reviewedAt / reviewNote n'est présent.
+    sim.tasksTable().set(`${pk}\u0000${sk}`, {
+      pk,
+      sk,
+      entityType: 'TASK_REPORT',
+      id: deterministicReportId(ORG_A, FARM_HT, TASK_ID),
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      authorUserId: EMPLOYEE_HT,
+      comment: 'Ancien rapport enregistré avant la PR validation.',
+      quantityNote: '36 œufs',
+      photos: [
+        {
+          id: PHOTO_ID,
+          storageKey: buildPhotoStorageKey(ORG_A, FARM_HT, TASK_ID, PHOTO_ID),
+          fileName: 'photo-ancienne.png',
+          mimeType: 'image/png',
+          sizeBytes: 68,
+          status: 'ready',
+        },
+      ],
+      validationStatus: 'submitted',
+      submittedAt: FIXED_NOW.toISOString(),
+    });
+
+    const repo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    const loaded = await repo.findReportByTask(ORG_A, FARM_HT, TASK_ID);
+    expect(loaded).not.toBeNull();
+    expect(loaded?.reviewedByUserId).toBeNull();
+    expect(loaded?.reviewedAt).toBeNull();
+    expect(loaded?.reviewNote).toBeNull();
+
+    // Une décision du responsable fonctionne ensuite normalement sur cette ancienne ligne.
+    const validated = await repo.reviewReport({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      reviewerUserId: MANAGER_HT_CE,
+      decision: 'validated',
+      reviewNote: 'Validation sur ancien format.',
+      reviewedAt: FIXED_NOW.toISOString(),
+    });
+    expect(validated.validationStatus).toBe('validated');
+    expect(validated.reviewedByUserId).toBe(MANAGER_HT_CE);
+  });
+
+  it('rétrocompatibilité : relit un ancien receipt d’idempotence sans champs de décision et les normalise à null', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'submitted',
+    });
+
+    const cmd = makeCommand();
+    const idempPk = idempotencyPartitionKey(ORG_A, EMPLOYEE_HT);
+    const idempSk = idempotencySortKey(IDEMPOTENCY_ACTION_SUBMIT_REPORT, cmd.idempotencyKey);
+
+    // Ancien receipt d'idempotence pré-PR28 : `report` ne contient pas reviewedByUserId / reviewedAt / reviewNote.
+    const legacyReport: Record<string, unknown> = { ...cmd.report };
+    delete legacyReport.reviewedByUserId;
+    delete legacyReport.reviewedAt;
+    delete legacyReport.reviewNote;
+    sim.idempTable().set(`${idempPk}\u0000${idempSk}`, {
+      pk: idempPk,
+      sk: idempSk,
+      entityType: 'IDEMPOTENCY',
+      payloadFingerprint: cmd.payloadFingerprint,
+      report: legacyReport,
+      expiresAt: cmd.expiresAtEpochSeconds,
+    });
+
+    const repo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    const replayed = await repo.submitReport(cmd);
+    expect(replayed.kind).toBe('replayed');
+    expect(replayed.report.reviewedByUserId).toBeNull();
+    expect(replayed.report.reviewedAt).toBeNull();
+    expect(replayed.report.reviewNote).toBeNull();
   });
 });
