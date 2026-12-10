@@ -22,6 +22,7 @@ import { AnimalBatchSchema } from '../../modules/livestock/model.js';
 import { NotificationSchema } from '../../modules/notifications/model.js';
 import { MembershipSchema, OrganizationSchema } from '../../modules/organization/model.js';
 import { TaskSchema } from '../../modules/tasks/model.js';
+import { createMemoryTaskReportsRepository } from './task-reports.js';
 import { WeatherDemoEntrySchema } from '../../modules/weather/demo-provider.js';
 import { WeatherRuleSchema } from '../../modules/weather/model.js';
 import { parseDecimal, sumDecimals } from '../../shared/decimal.js';
@@ -208,8 +209,10 @@ function byNameThenId<T extends { name: string; id: string }>(a: T, b: T): numbe
 const inFarm = (organizationId: string, farmId: string) => (e: { organizationId: string; farmId: string }) =>
   e.organizationId === organizationId && e.farmId === farmId;
 
-/** Adaptateurs mémoire en lecture seule, réservés au mode local. */
+/** Adaptateurs mémoire (données fictives), réservés au mode local. */
 export function createFixtureRepositories(data: FixtureData): Repositories {
+  const tasks = data.tasks.map((task) => ({ ...task }));
+  const taskReports = createMemoryTaskReportsRepository(tasks);
   return {
     organizations: {
       async listActiveMembershipsForUser(userId) {
@@ -265,11 +268,12 @@ export function createFixtureRepositories(data: FixtureData): Repositories {
     },
     tasks: {
       async listTasks(organizationId, farmId) {
-        return data.tasks
+        return tasks
           .filter(inFarm(organizationId, farmId))
           .sort((a, b) => a.localDate.localeCompare(b.localDate) || a.id.localeCompare(b.id));
       },
     },
+    taskReports,
     notifications: {
       async listForRecipient(organizationId, recipientUserId) {
         return data.notifications

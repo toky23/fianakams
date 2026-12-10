@@ -14,6 +14,7 @@ import type { OrganizationRepository } from './modules/organization/model.js';
 import { systemRoutes } from './modules/system/routes.js';
 import { tasksRoutes } from './modules/tasks/routes.js';
 import type { TasksRepository } from './modules/tasks/model.js';
+import type { TaskReportsRepository } from './modules/tasks/report-model.js';
 import type { WeatherRulesRepository } from './modules/weather/model.js';
 import type { WeatherProvider } from './modules/weather/provider.js';
 import { weatherRoutes } from './modules/weather/routes.js';
@@ -32,6 +33,7 @@ export interface Repositories {
   readonly crops: CropsRepository;
   readonly livestock: LivestockRepository;
   readonly tasks: TasksRepository;
+  readonly taskReports: TaskReportsRepository;
   readonly notifications: NotificationsRepository;
   readonly weatherRules: WeatherRulesRepository;
   readonly acquisitions: AcquisitionsRepository;
@@ -53,15 +55,25 @@ export interface App {
 
 export function createApp(deps: AppDependencies): App {
   const now = deps.now ?? (() => new Date());
-  const { organizations, farms, crops, livestock, tasks, notifications, weatherRules, acquisitions, ledger } =
-    deps.repositories;
+  const {
+    organizations,
+    farms,
+    crops,
+    livestock,
+    tasks,
+    taskReports,
+    notifications,
+    weatherRules,
+    acquisitions,
+    ledger,
+  } = deps.repositories;
   const routes: Route[] = [
     ...systemRoutes({ mode: deps.mode, version: API_VERSION, now }),
     ...organizationRoutes(organizations),
     ...farmsRoutes({ organizations, farms, crops, livestock, tasks }),
     ...cropsRoutes(organizations, farms, crops),
     ...livestockRoutes(organizations, farms, livestock),
-    ...tasksRoutes(organizations, farms, tasks),
+    ...tasksRoutes(organizations, farms, tasks, taskReports, now),
     ...weatherRoutes({ organizations, farms, tasks, rules: weatherRules, provider: deps.weather, now }),
     ...acquisitionRoutes({ organizations, farms, acquisitions, ledger, now }),
     ...notificationsRoutes(organizations, farms, notifications),

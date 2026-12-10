@@ -101,6 +101,46 @@ describe('contrat OpenAPI', () => {
     validate(successSchemaRef(contractPath), response.body);
   });
 
+  it('POST et GET /tasks/{taskId}/reports respectent les schémas TaskReport et TaskReportList', async () => {
+    const taskId = '00000000-0000-4000-8000-000000000801';
+    const photoId = '00000000-0000-4000-8000-000000009901';
+    const path = farmPath(FARM_HT, `tasks/${taskId}/reports`);
+    const payload = {
+      comment: 'Collecte terminée (contrat).',
+      quantityNote: '40 œufs',
+      photos: [
+        {
+          id: photoId,
+          fileName: 'photo-fictive-1.png',
+          mimeType: 'image/png',
+          sizeBytes: 68,
+        },
+      ],
+    };
+
+    const created = await call(app, path, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'contract-test-key-1' },
+      body: payload,
+    });
+    expect(created.status).toBe(201);
+    validate('#/components/schemas/TaskReport', created.body);
+
+    const replayed = await call(app, path, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'contract-test-key-1' },
+      body: payload,
+    });
+    expect(replayed.status).toBe(200);
+    validate('#/components/schemas/TaskReport', replayed.body);
+
+    const listed = await call(app, path, { userId: ADMIN_A });
+    expect(listed.status).toBe(200);
+    validate('#/components/schemas/TaskReportList', listed.body);
+  });
+
   it('les erreurs respectent le schéma Error', async () => {
     const responses = await Promise.all([
       call(app, '/v1/me/organizations'),

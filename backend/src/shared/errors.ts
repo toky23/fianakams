@@ -46,6 +46,7 @@ export const errors = {
     new AppError('UNAUTHENTICATED', 'Session absente ou expirée. Veuillez vous reconnecter.'),
   notFound: () => new AppError('NOT_FOUND', 'Élément introuvable ou inaccessible.'),
   forbidden: (message: string) => new AppError('FORBIDDEN', message),
+  conflict: (message: string) => new AppError('CONFLICT', message),
   businessRule: (message: string, fieldErrors?: FieldErrors) =>
     new AppError('BUSINESS_RULE_VIOLATION', message, fieldErrors),
   notImplemented: (message: string) => new AppError('NOT_IMPLEMENTED', message),

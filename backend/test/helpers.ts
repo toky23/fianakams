@@ -52,13 +52,20 @@ export async function buildLocalApp(
 export function call(
   app: App,
   path: string,
-  options: { userId?: string; method?: string; query?: Record<string, string> } = {},
+  options: {
+    userId?: string;
+    method?: string;
+    query?: Record<string, string>;
+    headers?: Record<string, string | undefined>;
+    body?: unknown;
+  } = {},
 ): Promise<HttpResponse> {
   return app.handle({
     method: options.method ?? 'GET',
     path,
     query: options.query ?? {},
-    headers: {},
+    headers: options.headers ?? {},
+    ...(options.body !== undefined ? { body: options.body } : {}),
     requestId: 'test-request',
     identity: options.userId ? { userId: options.userId } : null,
   });
