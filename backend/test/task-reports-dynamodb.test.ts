@@ -127,9 +127,12 @@ function createSimulatedDynamoDbTables() {
               : [];
             const photoCountExpected = values[':photoCount'];
             const readyExpected = values[':ready'];
+            const expectedRev = values[':expectedRevision'];
+            const currentRev = existing?.revision === undefined ? 1 : existing.revision;
             if (
               !existing ||
               existing.validationStatus !== values[':submitted'] ||
+              (expectedRev !== undefined && currentRev !== expectedRev) ||
               (photoCountExpected !== undefined && photos.length !== photoCountExpected) ||
               (readyExpected !== undefined && photos.some((p) => p.status !== readyExpected))
             ) {
@@ -142,6 +145,33 @@ function createSimulatedDynamoDbTables() {
                 reviewedByUserId: values[':reviewer'],
                 reviewedAt: values[':reviewedAt'],
                 reviewNote: values[':reviewNote'],
+              }),
+            );
+          } else if (op.Update.UpdateExpression.startsWith('SET id = :id, revision = :nextRevision,')) {
+            const expectedPrevRev = values[':expectedPrevRev'];
+            const currentRev = existing?.revision === undefined ? 1 : existing.revision;
+            if (
+              !existing ||
+              existing.validationStatus !== values[':rejected'] ||
+              currentRev !== expectedPrevRev
+            ) {
+              throw createTransactionCanceledError();
+            }
+            pendingWrites.push(() =>
+              t.set(k, {
+                ...existing,
+                id: values[':id'],
+                revision: values[':nextRevision'],
+                authorUserId: values[':authorUserId'],
+                comment: values[':comment'],
+                quantityNote: values[':quantityNote'],
+                photos: structuredClone(values[':photos']),
+                validationStatus: values[':submitted'],
+                submittedAt: values[':submittedAt'],
+                reviewedByUserId: values[':nullVal'],
+                reviewedAt: values[':nullVal'],
+                reviewNote: values[':nullVal'],
+                previousRevisions: structuredClone(values[':previousRevisions']),
               }),
             );
           } else if (op.Update.UpdateExpression === 'SET #status = :nextTaskStatus') {
@@ -201,8 +231,10 @@ function makeCommand(overrides: Partial<SubmitTaskReportCommand> = {}): SubmitTa
     userId,
     idempotencyKey: 'dynamo-key-1',
     payloadFingerprint: computeReportPayloadFingerprint(organizationId, farmId, taskId, input),
+    previousRevision: null,
     report: {
       id: deterministicReportId(organizationId, farmId, taskId),
+      revision: 1,
       organizationId,
       farmId,
       taskId,
@@ -224,6 +256,7 @@ function makeCommand(overrides: Partial<SubmitTaskReportCommand> = {}): SubmitTa
       reviewedByUserId: null,
       reviewedAt: null,
       reviewNote: null,
+      previousRevisions: [],
     },
     expiresAtEpochSeconds: Math.floor(FIXED_NOW.getTime() / 1000) + 86400,
     ...overrides,
@@ -732,6 +765,7 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
         decision: 'validated',
         reviewNote: null,
         reviewedAt: FIXED_NOW.toISOString(),
+        expectedRevision: 1,
       }),
     ).rejects.toMatchObject({ status: 422, code: 'BUSINESS_RULE_VIOLATION' });
 
@@ -752,6 +786,7 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
       decision: 'validated',
       reviewNote: 'Conforme.',
       reviewedAt: FIXED_NOW.toISOString(),
+      expectedRevision: 1,
     });
     expect(reviewed.validationStatus).toBe('validated');
     expect(reviewed.reviewedByUserId).toBe(MANAGER_HT_CE);
@@ -773,6 +808,7 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
         decision: 'rejected',
         reviewNote: 'Conflit attendu.',
         reviewedAt: FIXED_NOW.toISOString(),
+        expectedRevision: 1,
       }),
     ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
   });
@@ -840,6 +876,7 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
       decision: 'validated',
       reviewNote: 'Validation sur ancien format.',
       reviewedAt: FIXED_NOW.toISOString(),
+      expectedRevision: 1,
     });
     expect(validated.validationStatus).toBe('validated');
     expect(validated.reviewedByUserId).toBe(MANAGER_HT_CE);
@@ -888,5 +925,355 @@ describe('adaptateur DynamoDB durable : comptes rendus et idempotence atomique',
     expect(replayed.report.reviewedByUserId).toBeNull();
     expect(replayed.report.reviewedAt).toBeNull();
     expect(replayed.report.reviewNote).toBeNull();
+    expect(replayed.report.revision).toBe(1);
+    expect(replayed.report.previousRevisions).toEqual([]);
+  });
+
+  it('resoumission versionnée DynamoDB : rejet -> renvoi rev 2 atomique (historique immuable) -> rejeu idempotent -> concurrence -> validation ciblée', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'in_progress',
+    });
+
+    const repo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    // 1. Soumission rev 1 + confirmation photo + rejet motivé.
+    await repo.submitReport(makeCommand());
+    await repo.confirmPhotoUpload({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      photoId: PHOTO_ID,
+      userId: EMPLOYEE_HT,
+    });
+    const rejected = await repo.reviewReport({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      reviewerUserId: MANAGER_HT_CE,
+      decision: 'rejected',
+      reviewNote: 'Photo floue, reprendre la saisie.',
+      reviewedAt: '2026-11-02T10:00:00.000Z',
+      expectedRevision: 1,
+    });
+    expect(rejected.validationStatus).toBe('rejected');
+
+    // 2. Concurrence de deux renvois différents sur rev 1 : un seul crée rev 2, l'autre obtient 409.
+    const photoRev2Id = '00000000-0000-4000-8000-000000009992';
+    const rev2Input = {
+      comment: 'Collecte recomptée et photo nette.',
+      quantityNote: '42 œufs',
+      previousRevision: 1,
+      photos: [
+        {
+          id: photoRev2Id,
+          fileName: 'photo-rev2.png',
+          mimeType: 'image/png' as const,
+          sizeBytes: 68,
+        },
+      ],
+    };
+    const rev2CmdA: SubmitTaskReportCommand = {
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      userId: EMPLOYEE_HT,
+      idempotencyKey: 'dynamo-rev2-a',
+      payloadFingerprint: computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, rev2Input),
+      previousRevision: 1,
+      report: {
+        id: deterministicReportId(ORG_A, FARM_HT, TASK_ID, 2),
+        revision: 2,
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        authorUserId: EMPLOYEE_HT,
+        comment: rev2Input.comment,
+        quantityNote: rev2Input.quantityNote,
+        photos: [
+          {
+            id: photoRev2Id,
+            storageKey: buildPhotoStorageKey(ORG_A, FARM_HT, TASK_ID, photoRev2Id, 2),
+            fileName: 'photo-rev2.png',
+            mimeType: 'image/png',
+            sizeBytes: 68,
+            status: 'pending_upload',
+          },
+        ],
+        validationStatus: 'submitted',
+        submittedAt: '2026-11-02T11:00:00.000Z',
+        reviewedByUserId: null,
+        reviewedAt: null,
+        reviewNote: null,
+        previousRevisions: [],
+      },
+      expiresAtEpochSeconds: Math.floor(FIXED_NOW.getTime() / 1000) + 86400,
+    };
+    const rev2CmdB: SubmitTaskReportCommand = {
+      ...rev2CmdA,
+      idempotencyKey: 'dynamo-rev2-b',
+    };
+
+    // Simuler une course : pendant la transaction de B, A passe en premier.
+    sim.setBeforeTransact(async () => {
+      await repo.submitReport(rev2CmdA);
+    });
+    await expect(repo.submitReport(rev2CmdB)).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+
+    // Rejeu idempotent de A -> replayed sans créer rev 3.
+    const replayed = await repo.submitReport(rev2CmdA);
+    expect(replayed.kind).toBe('replayed');
+    expect(replayed.report.revision).toBe(2);
+    expect(replayed.report.previousRevisions).toHaveLength(1);
+    expect(replayed.report.previousRevisions[0]?.reviewNote).toBe('Photo floue, reprendre la saisie.');
+    expect(replayed.report.previousRevisions[0]?.photos[0]?.id).toBe(PHOTO_ID);
+
+    // 3. Confirmation photo rev 2 puis validation : expectedRevision=1 échoue en 409, expectedRevision=2 réussit.
+    await repo.confirmPhotoUpload({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      photoId: photoRev2Id,
+      userId: EMPLOYEE_HT,
+    });
+    await expect(
+      repo.reviewReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        reviewerUserId: MANAGER_HT_CE,
+        decision: 'validated',
+        reviewNote: 'Obsolète',
+        reviewedAt: '2026-11-02T12:00:00.000Z',
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+
+    const validated = await repo.reviewReport({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      reviewerUserId: MANAGER_HT_CE,
+      decision: 'validated',
+      reviewNote: 'Validé rev 2.',
+      reviewedAt: '2026-11-02T12:05:00.000Z',
+      expectedRevision: 2,
+    });
+    expect(validated.revision).toBe(2);
+    expect(validated.validationStatus).toBe('validated');
+    expect(validated.previousRevisions).toHaveLength(1);
+  });
+
+  it('rétrocompatibilité fingerprint v1 : previousRevision omis ou null produit exactement le hash legacy d’un ancien reçu', async () => {
+    const legacyCanonical = JSON.stringify({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      comment: 'Collecte terminée sur site.',
+      quantityNote: '36 œufs',
+      photos: [
+        {
+          id: PHOTO_ID,
+          fileName: 'photo-fictive-1.png',
+          mimeType: 'image/png',
+          sizeBytes: 68,
+        },
+      ],
+    });
+    const { createHash } = await import('node:crypto');
+    const expectedLegacyHash = createHash('sha256').update(legacyCanonical).digest('hex');
+
+    const inputOmitted = {
+      comment: 'Collecte terminée sur site.',
+      quantityNote: '36 œufs',
+      photos: [
+        {
+          id: PHOTO_ID,
+          fileName: 'photo-fictive-1.png',
+          mimeType: 'image/png' as const,
+          sizeBytes: 68,
+        },
+      ],
+    };
+    const fpOmitted = computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, inputOmitted);
+    const fpNull = computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, {
+      ...inputOmitted,
+      previousRevision: null,
+    });
+    expect(fpOmitted).toBe(expectedLegacyHash);
+    expect(fpNull).toBe(expectedLegacyHash);
+  });
+
+  it('CAS concurrent DynamoDB : décision visant rev 1 échoue en 409 si rev 2 est soumise pendant la transaction, et limite de 10 révisions appliquée', async () => {
+    const sim = createSimulatedDynamoDbTables();
+    sim.seedTask({
+      id: TASK_ID,
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      activity: 'poultry',
+      title: 'Ramasser les œufs',
+      assigneeUserId: EMPLOYEE_HT,
+      localDate: '2026-11-02',
+      priority: 'normal',
+      status: 'in_progress',
+    });
+
+    const repo = createDynamoDbTaskReportsRepository({
+      client: sim.client,
+      tasksTableName: TASKS_TABLE,
+      idempotencyTableName: IDEMP_TABLE,
+    });
+
+    // Soumission rev 1 sans photo -> prête à être examinée.
+    const rev1Cmd = makeCommand({
+      idempotencyKey: 'cas-rev1',
+      payloadFingerprint: computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, {
+        comment: 'Rev 1',
+        photos: [],
+      }),
+      report: {
+        ...makeCommand().report,
+        comment: 'Rev 1',
+        quantityNote: null,
+        photos: [],
+      },
+    });
+    await repo.submitReport(rev1Cmd);
+
+    // Simuler une course : la décision A lit rev 1, mais juste avant son TransactWriteItems,
+    // rev 1 est rejetée et l'employé renvoie rev 2 (qui redevient `submitted` !).
+    sim.setBeforeTransact(async () => {
+      await repo.reviewReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        reviewerUserId: MANAGER_HT_CE,
+        decision: 'rejected',
+        reviewNote: 'À compléter.',
+        reviewedAt: '2026-11-02T10:00:00.000Z',
+        expectedRevision: 1,
+      });
+      await repo.submitReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        userId: EMPLOYEE_HT,
+        idempotencyKey: 'cas-rev2',
+        payloadFingerprint: computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, {
+          comment: 'Rev 2 complétée',
+          previousRevision: 1,
+          photos: [],
+        }),
+        previousRevision: 1,
+        report: {
+          ...rev1Cmd.report,
+          id: deterministicReportId(ORG_A, FARM_HT, TASK_ID, 2),
+          revision: 2,
+          comment: 'Rev 2 complétée',
+          submittedAt: '2026-11-02T10:05:00.000Z',
+        },
+        expiresAtEpochSeconds: Math.floor(FIXED_NOW.getTime() / 1000) + 86400,
+      });
+    });
+
+    // Le CAS sur revision=1 doit rejeter la décision concurrente en 409 sans toucher rev 2.
+    await expect(
+      repo.reviewReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        reviewerUserId: MANAGER_HT_CE,
+        decision: 'validated',
+        reviewNote: 'Validation obsolète sur rev 1',
+        reviewedAt: '2026-11-02T10:06:00.000Z',
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+
+    const stillRev2 = await repo.findReportByTask(ORG_A, FARM_HT, TASK_ID);
+    expect(stillRev2?.revision).toBe(2);
+    expect(stillRev2?.validationStatus).toBe('submitted');
+
+    // Enchaîner jusqu'à la révision 10 puis vérifier le refus déterministe en 422 BUSINESS_RULE_VIOLATION.
+    for (let rev = 2; rev < 10; rev += 1) {
+      await repo.reviewReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        reviewerUserId: MANAGER_HT_CE,
+        decision: 'rejected',
+        reviewNote: `Retour ${rev}`,
+        reviewedAt: `2026-11-02T11:0${rev}:00.000Z`,
+        expectedRevision: rev,
+      });
+      await repo.submitReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        userId: EMPLOYEE_HT,
+        idempotencyKey: `limit-rev-${rev + 1}`,
+        payloadFingerprint: computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, {
+          comment: `Rev ${rev + 1}`,
+          previousRevision: rev,
+          photos: [],
+        }),
+        previousRevision: rev,
+        report: {
+          ...rev1Cmd.report,
+          id: deterministicReportId(ORG_A, FARM_HT, TASK_ID, rev + 1),
+          revision: rev + 1,
+          comment: `Rev ${rev + 1}`,
+          submittedAt: `2026-11-02T11:1${rev}:00.000Z`,
+        },
+        expiresAtEpochSeconds: Math.floor(FIXED_NOW.getTime() / 1000) + 86400,
+      });
+    }
+
+    // Rejet de la révision 10 puis tentative de révision 11 -> 422 BUSINESS_RULE_VIOLATION.
+    await repo.reviewReport({
+      organizationId: ORG_A,
+      farmId: FARM_HT,
+      taskId: TASK_ID,
+      reviewerUserId: MANAGER_HT_CE,
+      decision: 'rejected',
+      reviewNote: 'Retour 10',
+      reviewedAt: '2026-11-02T12:00:00.000Z',
+      expectedRevision: 10,
+    });
+    await expect(
+      repo.submitReport({
+        organizationId: ORG_A,
+        farmId: FARM_HT,
+        taskId: TASK_ID,
+        userId: EMPLOYEE_HT,
+        idempotencyKey: 'limit-rev-11',
+        payloadFingerprint: computeReportPayloadFingerprint(ORG_A, FARM_HT, TASK_ID, {
+          comment: 'Rev 11 interdite',
+          previousRevision: 10,
+          photos: [],
+        }),
+        previousRevision: 10,
+        report: {
+          ...rev1Cmd.report,
+          id: deterministicReportId(ORG_A, FARM_HT, TASK_ID, 10),
+          revision: 10,
+          comment: 'Rev 11 interdite',
+          submittedAt: '2026-11-02T12:05:00.000Z',
+        },
+        expiresAtEpochSeconds: Math.floor(FIXED_NOW.getTime() / 1000) + 86400,
+      }),
+    ).rejects.toMatchObject({ status: 422, code: 'BUSINESS_RULE_VIOLATION' });
   });
 });

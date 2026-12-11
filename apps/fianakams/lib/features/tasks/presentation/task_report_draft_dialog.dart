@@ -53,6 +53,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
   String? _error;
   bool _saving = false;
   bool _closingForScopeChange = false;
+  int? _prefilledRejectedRevision;
 
   @override
   void initState() {
@@ -139,7 +140,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
     });
   }
 
-  Future<void> _save({bool queueForSync = false}) async {
+  Future<void> _save({bool queueForSync = false, int? correctionPreviousRevision}) async {
     if (_saving) return;
     if (!_isScopeStillActive()) {
       _closeIfScopeChanged();
@@ -166,7 +167,12 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
       final draftsRepo = ref.read(taskReportDraftsRepositoryProvider);
       final now = ref.read(clockProvider)();
       final existing = widget.initialDraft;
-      if (existing == null || existing.isEditable) {
+      final isStartingNewCorrection =
+          correctionPreviousRevision != null &&
+          (existing == null ||
+              existing.previousRevision == null ||
+              existing.previousRevision! < correctionPreviousRevision);
+      if (existing == null || existing.isEditable || isStartingNewCorrection) {
         await draftsRepo.saveDraft(
           task: widget.task,
           userId: widget.userId,
@@ -174,6 +180,7 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
           quantityNote: _quantity.text,
           photos: _photos,
           now: now,
+          previousRevision: correctionPreviousRevision ?? existing?.previousRevision,
         );
       }
       if (queueForSync && ref.read(canSyncTaskReportsProvider)) {
@@ -181,6 +188,21 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
         ref.invalidate(taskReportDraftsProvider);
         if (_isScopeStillActive()) {
           await ref.read(taskReportSyncControllerProvider.notifier).syncPendingNow();
+          ref.invalidate(
+            taskAssigneeServerReportProvider((
+              organizationId: widget.task.organizationId,
+              farmId: widget.task.farmId,
+              taskId: widget.task.id,
+              assigneeUserId: widget.userId,
+            )),
+          );
+          ref.invalidate(
+            taskServerReportProvider((
+              organizationId: widget.task.organizationId,
+              farmId: widget.task.farmId,
+              taskId: widget.task.id,
+            )),
+          );
         }
       } else {
         ref.invalidate(taskReportDraftsProvider);
@@ -248,9 +270,41 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
     final serverReport = !serverReportAsync.isLoading && !serverReportAsync.hasError && _isScopeStillActive()
         ? serverReportAsync.value
         : null;
-    final hasServerReport = serverReport != null;
-    final currentStatus = widget.initialDraft?.status ?? TaskReportLocalStatus.localDraft;
-    final canEditFields = !_saving && !hasServerReport && (widget.initialDraft?.isEditable ?? true);
+    final isRejectedCorrection =
+        serverReport != null && serverReport.validationStatus == TaskReportValidationStatus.rejected;
+    final correctionPreviousRevision = isRejectedCorrection ? serverReport.revision : null;
+    final hasLockedServerReport = serverReport != null && !isRejectedCorrection;
+    final existingDraft = widget.initialDraft;
+    final hasLocalDraftForCurrentCorrection =
+        isRejectedCorrection && existingDraft != null && existingDraft.previousRevision == serverReport.revision;
+
+    // Pré-remplir une seule fois les champs à partir de la révision rejetée si aucun
+    // brouillon de correction local n'a encore été enregistré pour cette révision.
+    if (isRejectedCorrection &&
+        !hasLocalDraftForCurrentCorrection &&
+        _prefilledRejectedRevision != serverReport.revision) {
+      _prefilledRejectedRevision = serverReport.revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_isScopeStillActive()) return;
+        setState(() {
+          _comment.text = serverReport.comment;
+          _quantity.text = serverReport.quantityNote ?? '';
+          _photos = <PendingTaskPhoto>[];
+        });
+      });
+    }
+
+    final currentStatus = hasLocalDraftForCurrentCorrection
+        ? existingDraft.status
+        : (isRejectedCorrection
+              ? TaskReportLocalStatus.localDraft
+              : (existingDraft?.status ?? TaskReportLocalStatus.localDraft));
+    final canEditFields =
+        !_saving &&
+        !hasLockedServerReport &&
+        (isRejectedCorrection
+            ? (!hasLocalDraftForCurrentCorrection || existingDraft.isEditable)
+            : (existingDraft?.isEditable ?? true));
     final canAddMore = canEditFields && _photos.length < taskReportMaxPhotosPerDraft;
     return AlertDialog(
       key: const Key('task-report-draft-dialog'),
@@ -289,10 +343,11 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
                           'Les photos jointes ici sont fictives, enregistrées sur l’appareil et non envoyées.',
                 style: theme.textTheme.bodySmall,
               ),
-              if (widget.initialDraft?.lastSyncError case final syncError?) ...[
+              if ((!isRejectedCorrection || hasLocalDraftForCurrentCorrection) &&
+                  widget.initialDraft?.lastSyncError != null) ...[
                 const SizedBox(height: FkSpacing.xs),
                 Text(
-                  syncError,
+                  widget.initialDraft!.lastSyncError!,
                   key: const Key('task-report-sync-error'),
                   style: theme.textTheme.bodySmall?.copyWith(color: FkColors.danger),
                 ),
@@ -311,8 +366,8 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const FkStatusBadge(
-                        label: 'Correction demandée par le responsable',
+                      FkStatusBadge(
+                        label: 'Correction demandée par le responsable (révision ${serverReport.revision})',
                         tone: FkTone.danger,
                         icon: Icons.edit_note_outlined,
                       ),
@@ -326,11 +381,19 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
                       ],
                       const SizedBox(height: FkSpacing.xs),
                       Text(
-                        'La version corrigée ne peut pas encore être renvoyée depuis cet écran : '
-                        'le renvoi d’une nouvelle version fera l’objet du prochain lot. '
-                        'Les décisions et photos déjà enregistrées sont conservées.',
+                        'Corrigez votre compte rendu ci-dessous puis renvoyez la révision ${serverReport.revision + 1}. '
+                        'La révision ${serverReport.revision} (décision, motif et pièces) est conservée dans l’historique immuable.',
                         style: theme.textTheme.bodySmall,
                       ),
+                      if (serverReport.photos.isNotEmpty) ...[
+                        const SizedBox(height: FkSpacing.xs),
+                        Text(
+                          'Pièces archivées de la révision ${serverReport.revision} (${serverReport.photos.length}, métadonnées uniquement — images non consultables ici) : '
+                          '${serverReport.photos.map((p) => p.fileName).join(', ')}',
+                          key: const Key('task-report-assignee-archived-photos'),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -509,7 +572,10 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
         ),
       ),
       actions: [
-        if (widget.initialDraft != null && !hasServerReport && (widget.initialDraft?.isEditable ?? true))
+        if (existingDraft != null &&
+            !hasLockedServerReport &&
+            (!isRejectedCorrection || hasLocalDraftForCurrentCorrection) &&
+            existingDraft.isEditable)
           TextButton(
             key: const Key('task-report-delete'),
             onPressed: _saving ? null : _delete,
@@ -524,18 +590,26 @@ class _TaskReportDraftDialogState extends ConsumerState<_TaskReportDraftDialog> 
         if (canEditFields)
           OutlinedButton(
             key: const Key('task-report-save'),
-            onPressed: _saving ? null : () => _save(),
+            onPressed: _saving ? null : () => _save(correctionPreviousRevision: correctionPreviousRevision),
             child: const Text('Enregistrer le brouillon local'),
           ),
-        if (canSync && !hasServerReport && currentStatus != TaskReportLocalStatus.synced)
+        if (canSync && !hasLockedServerReport && currentStatus != TaskReportLocalStatus.synced)
           FilledButton.icon(
             key: const Key('task-report-queue-sync'),
-            onPressed: _saving ? null : () => _save(queueForSync: true),
+            onPressed: _saving
+                ? null
+                : () => _save(queueForSync: true, correctionPreviousRevision: correctionPreviousRevision),
             icon: Icon(
               syncUiState.backendReachable ? Icons.cloud_upload_outlined : Icons.schedule_send_outlined,
               size: 18,
             ),
-            label: Text(syncUiState.backendReachable ? 'Envoyer vers l’API locale' : 'Mettre en attente d’envoi'),
+            label: Text(
+              isRejectedCorrection
+                  ? (syncUiState.backendReachable
+                        ? 'Renvoyer la révision ${serverReport.revision + 1}'
+                        : 'Mettre la révision ${serverReport.revision + 1} en attente')
+                  : (syncUiState.backendReachable ? 'Envoyer vers l’API locale' : 'Mettre en attente d’envoi'),
+            ),
           ),
       ],
     );

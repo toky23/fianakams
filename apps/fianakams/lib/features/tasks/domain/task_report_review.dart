@@ -63,11 +63,59 @@ class ServerTaskReportPhoto {
   final ServerTaskReportPhotoStatus status;
 }
 
+/// Instantané immuable d'une révision précédente retournée pour correction.
+@immutable
+class ServerTaskReportRevision {
+  const ServerTaskReportRevision({
+    required this.id,
+    required this.revision,
+    required this.authorUserId,
+    required this.comment,
+    required this.quantityNote,
+    required this.photos,
+    required this.validationStatus,
+    required this.submittedAt,
+    required this.reviewedByUserId,
+    required this.reviewedAt,
+    required this.reviewNote,
+  });
+
+  factory ServerTaskReportRevision.fromJson(Map<String, dynamic> json) => ServerTaskReportRevision(
+    id: json['id'] as String,
+    revision: json['revision'] as int,
+    authorUserId: json['authorUserId'] as String,
+    comment: json['comment'] as String,
+    quantityNote: json['quantityNote'] as String?,
+    photos: (json['photos'] as List<dynamic>? ?? const [])
+        .cast<Map<String, dynamic>>()
+        .map(ServerTaskReportPhoto.fromJson)
+        .toList(growable: false),
+    validationStatus: TaskReportValidationStatus.fromJson(json['validationStatus'] as String),
+    submittedAt: DateTime.parse(json['submittedAt'] as String),
+    reviewedByUserId: json['reviewedByUserId'] as String,
+    reviewedAt: DateTime.parse(json['reviewedAt'] as String),
+    reviewNote: json['reviewNote'] as String,
+  );
+
+  final String id;
+  final int revision;
+  final String authorUserId;
+  final String comment;
+  final String? quantityNote;
+  final List<ServerTaskReportPhoto> photos;
+  final TaskReportValidationStatus validationStatus;
+  final DateTime submittedAt;
+  final String reviewedByUserId;
+  final DateTime reviewedAt;
+  final String reviewNote;
+}
+
 /// Compte rendu soumis sur le serveur et décision éventuelle du responsable.
 @immutable
 class ServerTaskReport {
   const ServerTaskReport({
     required this.id,
+    this.revision = 1,
     required this.organizationId,
     required this.farmId,
     required this.taskId,
@@ -80,10 +128,12 @@ class ServerTaskReport {
     required this.reviewedByUserId,
     required this.reviewedAt,
     required this.reviewNote,
+    this.previousRevisions = const [],
   });
 
   factory ServerTaskReport.fromJson(Map<String, dynamic> json) => ServerTaskReport(
     id: json['id'] as String,
+    revision: json['revision'] as int? ?? 1,
     organizationId: json['organizationId'] as String,
     farmId: json['farmId'] as String,
     taskId: json['taskId'] as String,
@@ -99,9 +149,14 @@ class ServerTaskReport {
     reviewedByUserId: json['reviewedByUserId'] as String?,
     reviewedAt: json['reviewedAt'] == null ? null : DateTime.parse(json['reviewedAt'] as String),
     reviewNote: json['reviewNote'] as String?,
+    previousRevisions: (json['previousRevisions'] as List<dynamic>? ?? const [])
+        .cast<Map<String, dynamic>>()
+        .map(ServerTaskReportRevision.fromJson)
+        .toList(growable: false),
   );
 
   final String id;
+  final int revision;
   final String organizationId;
   final String farmId;
   final String taskId;
@@ -114,6 +169,7 @@ class ServerTaskReport {
   final String? reviewedByUserId;
   final DateTime? reviewedAt;
   final String? reviewNote;
+  final List<ServerTaskReportRevision> previousRevisions;
 
   /// Vrai si au moins une photo n'est pas encore confirmée (`ready`).
   bool get hasPendingPhotos => photos.any((p) => p.status != ServerTaskReportPhotoStatus.ready);

@@ -1386,6 +1386,17 @@ components:
           maxItems: 5
           items:
             $ref: '#/components/schemas/TaskReportPhotoInput'
+        previousRevision:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 9
+            - type: 'null'
+          description: |
+            Omis (ou null) pour la première soumission (révision 1). Obligatoire et égal à la
+            révision courante rejetée (`validationStatus = rejected`) lors du renvoi d'une version
+            corrigée (jusqu'à 10 révisions au total), afin d'empêcher tout contournement ou renvoi
+            sur une révision obsolète.
     TaskReportPhoto:
       type: object
       additionalProperties: false
@@ -1410,15 +1421,13 @@ components:
         status:
           type: string
           enum: [pending_upload, ready, rejected]
-    TaskReport:
+    TaskReportRevision:
       type: object
       additionalProperties: false
       required:
         [
           id,
-          organizationId,
-          farmId,
-          taskId,
+          revision,
           authorUserId,
           comment,
           quantityNote,
@@ -1432,6 +1441,65 @@ components:
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
+        revision:
+          type: integer
+          minimum: 1
+        authorUserId:
+          $ref: '#/components/schemas/Uuid'
+        comment:
+          type: string
+          maxLength: 2000
+        quantityNote:
+          oneOf:
+            - type: string
+              maxLength: 200
+            - type: 'null'
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/TaskReportPhoto'
+        validationStatus:
+          type: string
+          enum: [rejected]
+        submittedAt:
+          $ref: '#/components/schemas/Timestamp'
+        reviewedByUserId:
+          $ref: '#/components/schemas/Uuid'
+        reviewedAt:
+          $ref: '#/components/schemas/Timestamp'
+        reviewNote:
+          type: string
+          maxLength: 2000
+    TaskReport:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          revision,
+          organizationId,
+          farmId,
+          taskId,
+          authorUserId,
+          comment,
+          quantityNote,
+          photos,
+          validationStatus,
+          submittedAt,
+          reviewedByUserId,
+          reviewedAt,
+          reviewNote,
+          previousRevisions,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: Numéro de révision courant du compte rendu (commence à 1, maximum 10).
         organizationId:
           $ref: '#/components/schemas/Uuid'
         farmId:
@@ -1471,6 +1539,12 @@ components:
             - type: string
               maxLength: 2000
             - type: 'null'
+        previousRevisions:
+          type: array
+          maxItems: 9
+          description: Historique immuable et ordonné des révisions précédentes retournées avec leur décision, motif et métadonnées de pièces jointes (maximum 9 révisions archivées).
+          items:
+            $ref: '#/components/schemas/TaskReportRevision'
     ReviewTaskReportInput:
       type: object
       additionalProperties: false
@@ -1484,6 +1558,11 @@ components:
             - type: string
               maxLength: 2000
             - type: 'null'
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: Révision ciblée par la décision (par défaut 1 si omis par un client historique ; un client sans champ revision ne peut jamais décider sur une révision 2+). Si différente de la révision courante, le serveur répond 409 Conflict.
     TaskReportList:
       type: object
       additionalProperties: false

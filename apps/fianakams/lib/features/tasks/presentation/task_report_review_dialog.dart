@@ -79,7 +79,7 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
     return profile == null ? userId : profile.label;
   }
 
-  Future<void> _submitDecision(TaskReportValidationStatus decision) async {
+  Future<void> _submitDecision(TaskReportValidationStatus decision, {required int expectedRevision}) async {
     if (_submitting) return;
     if (!_isReviewerScopeStillActive()) {
       _closeIfScopeChanged();
@@ -107,6 +107,7 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
         taskId: widget.task.id,
         decision: decision,
         reviewNote: _noteController.text,
+        expectedRevision: expectedRevision,
       );
       if (!mounted) return;
       if (!_isReviewerScopeStillActive()) {
@@ -170,19 +171,32 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  FkStatusBadge(
-                    key: const Key('task-report-review-status'),
-                    label: data.validationStatus.label,
-                    tone: switch (data.validationStatus) {
-                      TaskReportValidationStatus.validated => FkTone.success,
-                      TaskReportValidationStatus.rejected => FkTone.danger,
-                      TaskReportValidationStatus.submitted => FkTone.warning,
-                    },
-                    icon: switch (data.validationStatus) {
-                      TaskReportValidationStatus.validated => Icons.verified_outlined,
-                      TaskReportValidationStatus.rejected => Icons.edit_note_outlined,
-                      TaskReportValidationStatus.submitted => Icons.hourglass_top_outlined,
-                    },
+                  Wrap(
+                    spacing: FkSpacing.xs,
+                    runSpacing: FkSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FkStatusBadge(
+                        key: const Key('task-report-review-status'),
+                        label: data.validationStatus.label,
+                        tone: switch (data.validationStatus) {
+                          TaskReportValidationStatus.validated => FkTone.success,
+                          TaskReportValidationStatus.rejected => FkTone.danger,
+                          TaskReportValidationStatus.submitted => FkTone.warning,
+                        },
+                        icon: switch (data.validationStatus) {
+                          TaskReportValidationStatus.validated => Icons.verified_outlined,
+                          TaskReportValidationStatus.rejected => Icons.edit_note_outlined,
+                          TaskReportValidationStatus.submitted => Icons.hourglass_top_outlined,
+                        },
+                      ),
+                      FkStatusBadge(
+                        key: const Key('task-report-review-revision'),
+                        label: 'Révision ${data.revision}',
+                        tone: FkTone.info,
+                        icon: Icons.history_outlined,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: FkSpacing.sm),
                   Text(
@@ -311,8 +325,72 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
                           if (data.validationStatus == TaskReportValidationStatus.rejected) ...[
                             const SizedBox(height: FkSpacing.xs),
                             Text(
-                              'La tâche est repassée « En cours ». La resoumission après correction fera l’objet d’un lot dédié.',
+                              'La tâche est repassée « En cours » : l’employé assigné peut corriger et renvoyer une nouvelle révision.',
                               style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (data.previousRevisions.isNotEmpty) ...[
+                    const SizedBox(height: FkSpacing.md),
+                    Container(
+                      key: const Key('task-report-review-history'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(FkSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: FkColors.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: FkColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Historique immuable des révisions précédentes (${data.previousRevisions.length})',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: FkSpacing.xs),
+                          for (final prev in data.previousRevisions.reversed) ...[
+                            Container(
+                              key: Key('task-report-review-history-rev-${prev.revision}'),
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: FkSpacing.xs),
+                              padding: const EdgeInsets.all(FkSpacing.xs),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: FkColors.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Révision ${prev.revision} · ${prev.validationStatus.label} le ${formatTimestampUtc(prev.reviewedAt)}',
+                                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  Text(
+                                    'Par : ${_userDisplayName(prev.reviewedByUserId)} · Soumis le ${formatTimestampUtc(prev.submittedAt)}',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text('Motif : ${prev.reviewNote}', style: theme.textTheme.bodySmall),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Compte rendu : ${prev.comment.isEmpty ? '—' : prev.comment}',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  if (prev.quantityNote case final prevQty?)
+                                    Text('Quantité : $prevQty', style: theme.textTheme.bodySmall),
+                                  if (prev.photos.isNotEmpty)
+                                    Text(
+                                      'Pièces (${prev.photos.length}, métadonnées uniquement — images non consultables) : '
+                                      '${prev.photos.map((p) => '${p.fileName} (${p.status.label})').join(', ')}',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
                             ),
                           ],
                         ],
@@ -342,7 +420,9 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
         if (report != null && report.isAwaitingReview) ...[
           OutlinedButton.icon(
             key: const Key('task-report-review-reject'),
-            onPressed: _submitting ? null : () => _submitDecision(TaskReportValidationStatus.rejected),
+            onPressed: _submitting
+                ? null
+                : () => _submitDecision(TaskReportValidationStatus.rejected, expectedRevision: report.revision),
             icon: const Icon(Icons.edit_note_outlined, size: 18),
             label: const Text('Demander une correction'),
           ),
@@ -350,7 +430,7 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
             key: const Key('task-report-review-validate'),
             onPressed: _submitting || !report.canBeValidated
                 ? null
-                : () => _submitDecision(TaskReportValidationStatus.validated),
+                : () => _submitDecision(TaskReportValidationStatus.validated, expectedRevision: report.revision),
             icon: const Icon(Icons.check_circle_outline, size: 18),
             label: const Text('Valider le compte rendu'),
           ),

@@ -117,6 +117,7 @@ class TaskReportDraft {
     this.idempotencyKey,
     this.serverReportId,
     this.lastSyncError,
+    this.previousRevision,
   });
 
   final String id;
@@ -133,6 +134,7 @@ class TaskReportDraft {
   final String? idempotencyKey;
   final String? serverReportId;
   final String? lastSyncError;
+  final int? previousRevision;
 
   /// Vrai uniquement quand toutes les photos jointes ont été confirmées côté serveur.
   bool get allPhotosConfirmed => photos.every((photo) => photo.status == PendingPhotoStatus.confirmed);

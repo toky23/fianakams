@@ -682,4 +682,275 @@ describe('validation et demande de correction motivée par le responsable autori
     );
     expect(updatedTask?.status).toBe(expectedTaskStatus);
   });
+
+  it('parcours rejet -> correction -> renvoi versionné (idempotent, historique immuable) -> validation ciblée sur la révision courante', async () => {
+    const { app, memoryAttachments } = await buildLocalApp();
+    const taskId = '00000000-0000-4000-8000-000000000801';
+    const reportPath = farmPath(FARM_HT, `tasks/${taskId}/reports`);
+    const photoRev1Id = '00000000-0000-4000-8000-000000009911';
+    const photoRev2Id = '00000000-0000-4000-8000-000000009922';
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+    // 1. Soumission révision 1 avec 1 photo confirmée.
+    const rev1 = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev1-submit' },
+      body: {
+        comment: 'Nettoyage initial du bâtiment A.',
+        quantityNote: '2 sacs',
+        photos: [
+          {
+            id: photoRev1Id,
+            fileName: 'rev1-photo.png',
+            mimeType: 'image/png',
+            sizeBytes: pngBytes.length,
+          },
+        ],
+      },
+    });
+    expect(rev1.status).toBe(201);
+    expect(body(rev1).revision).toBe(1);
+    expect(body(rev1).previousRevisions).toEqual([]);
+
+    const rev1Photos = body(rev1).photos as Array<{ id: string; storageKey: string }>;
+    const rev1StorageKey = rev1Photos[0]?.storageKey;
+    if (!rev1StorageKey) throw new Error('Clé photo rev 1 attendue');
+    memoryAttachments.putRawObject(rev1StorageKey, pngBytes, 'image/png');
+    const confirmRev1 = await call(app, `${reportPath}/attachments/${photoRev1Id}/confirm`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(confirmRev1.status).toBe(200);
+
+    // 2. Le responsable demande une correction motivée sur la révision 1.
+    const rejected = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: {
+        decision: 'rejected',
+        reviewNote: 'Préciser le lot traité et ajouter une photo du sol propre.',
+        revision: 1,
+      },
+    });
+    expect(rejected.status).toBe(200);
+    expect(body(rejected).validationStatus).toBe('rejected');
+    expect(body(rejected).revision).toBe(1);
+
+    // 3. Garde-fous droits & intégrité avant renvoi.
+    // 3a. Sans `previousRevision`, impossible de contourner la règle (409 CONFLICT).
+    const withoutPrevRev = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev2-missing-prev' },
+      body: { comment: 'Tentative sans previousRevision', photos: [] },
+    });
+    expect(withoutPrevRev.status).toBe(409);
+
+    // 3b. Révision obsolète / erronée refusée en 409 CONFLICT.
+    const wrongPrevRev = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev2-wrong-prev' },
+      body: { comment: 'Tentative mauvaise révision', previousRevision: 2, photos: [] },
+    });
+    expect(wrongPrevRev.status).toBe(409);
+
+    // 3c. Autre employé ou responsable interdit de renvoyer (403) et hors ferme/org (404).
+    const otherEmployeeResubmit = await call(app, reportPath, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      headers: { 'idempotency-key': 'rev2-by-manager' },
+      body: { comment: 'Tentative par le responsable', previousRevision: 1, photos: [] },
+    });
+    expect(otherEmployeeResubmit.status).toBe(403);
+
+    const otherOrgResubmit = await call(app, reportPath, {
+      method: 'POST',
+      userId: ADMIN_B,
+      headers: { 'idempotency-key': 'rev2-other-org' },
+      body: { comment: 'Hors organisation', previousRevision: 1, photos: [] },
+    });
+    expect(otherOrgResubmit.status).toBe(404);
+
+    // 3d. Réutilisation d'un identifiant de photo de la révision 1 refusée (400).
+    const reusedPhotoId = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev2-reused-photo' },
+      body: {
+        comment: 'Correction avec photo réutilisée',
+        previousRevision: 1,
+        photos: [
+          {
+            id: photoRev1Id,
+            fileName: 'rev2-dup.png',
+            mimeType: 'image/png',
+            sizeBytes: pngBytes.length,
+          },
+        ],
+      },
+    });
+    expect(reusedPhotoId.status).toBe(400);
+
+    // 4. Renvoi légitime de la révision 2 par l'employé assigné + rejeu idempotent.
+    const rev2Body = {
+      comment: 'Bâtiment A lot 3 nettoyé, sol sec et contrôlé.',
+      quantityNote: '3 sacs',
+      previousRevision: 1,
+      photos: [
+        {
+          id: photoRev2Id,
+          fileName: 'rev2-sol-propre.png',
+          mimeType: 'image/png',
+          sizeBytes: pngBytes.length,
+        },
+      ],
+    };
+    const rev2 = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev2-submit' },
+      body: rev2Body,
+    });
+    expect(rev2.status).toBe(201);
+    expect(body(rev2).revision).toBe(2);
+    expect(body(rev2).validationStatus).toBe('submitted');
+    expect(body(rev2).reviewedByUserId).toBeNull();
+    expect(body(rev2).reviewNote).toBeNull();
+
+    // L'historique immuable contient exactement la révision 1 (décision, motif, pièces).
+    const history = body(rev2).previousRevisions as Array<Record<string, unknown>>;
+    expect(history).toHaveLength(1);
+    expect(history[0]?.revision).toBe(1);
+    expect(history[0]?.comment).toBe('Nettoyage initial du bâtiment A.');
+    expect(history[0]?.validationStatus).toBe('rejected');
+    expect(history[0]?.reviewedByUserId).toBe(MANAGER_HT_CE);
+    expect(history[0]?.reviewNote).toBe('Préciser le lot traité et ajouter une photo du sol propre.');
+    const archivedPhotos = history[0]?.photos as Array<{ id: string; status: string; storageKey: string }>;
+    expect(archivedPhotos).toHaveLength(1);
+    expect(archivedPhotos[0]?.id).toBe(photoRev1Id);
+    expect(archivedPhotos[0]?.status).toBe('ready');
+    expect(archivedPhotos[0]?.storageKey).toBe(rev1StorageKey);
+
+    // Rejeu idempotent avec la même clé -> 200 et même révision 2 sans doublon.
+    const rev2Replay = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev2-submit' },
+      body: rev2Body,
+    });
+    expect(rev2Replay.status).toBe(200);
+    expect(body(rev2Replay).id).toBe(body(rev2).id);
+    expect(body(rev2Replay).revision).toBe(2);
+
+    // Clé réutilisée avec autre contenu -> 409 CONFLICT.
+    const rev2ConflictKey = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'rev2-submit' },
+      body: { ...rev2Body, comment: 'Contenu différent' },
+    });
+    expect(rev2ConflictKey.status).toBe(409);
+
+    // Les pièces jointes de la révision 1 archivée ne peuvent plus être modifiées/confirmées (404).
+    const touchArchivedPhoto = await call(app, `${reportPath}/attachments/${photoRev1Id}/confirm`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(touchArchivedPhoto.status).toBe(404);
+
+    // 5. Confirmation de la photo de la révision 2 (clé isolée sous revisions/2/).
+    const rev2Photos = body(rev2).photos as Array<{ id: string; storageKey: string }>;
+    const rev2StorageKey = rev2Photos[0]?.storageKey;
+    if (!rev2StorageKey) throw new Error('Clé photo rev 2 attendue');
+    expect(rev2StorageKey).toContain('/revisions/2/attachments/');
+    memoryAttachments.putRawObject(rev2StorageKey, pngBytes, 'image/png');
+    const confirmRev2 = await call(app, `${reportPath}/attachments/${photoRev2Id}/confirm`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(confirmRev2.status).toBe(200);
+
+    // 6. Validation ciblée : une décision sur révision obsolète (revision: 1) ou sans champ `revision`
+    //    (qui cible uniquement v1) renvoie 409 CONFLICT sur la révision 2.
+    const staleReview = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'validated', reviewNote: 'Obsolète', revision: 1 },
+    });
+    expect(staleReview.status).toBe(409);
+
+    const legacyClientReviewWithoutRevision = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'validated', reviewNote: 'Ancien client sans champ revision' },
+    });
+    expect(legacyClientReviewWithoutRevision.status).toBe(409);
+
+    // Validation ciblée sur la révision courante (revision: 2) -> 200, tâche -> done, historique intact.
+    const validatedRev2 = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'validated', reviewNote: 'Correction complète et conforme.', revision: 2 },
+    });
+    expect(validatedRev2.status).toBe(200);
+    expect(body(validatedRev2).revision).toBe(2);
+    expect(body(validatedRev2).validationStatus).toBe('validated');
+    expect(body(validatedRev2).previousRevisions).toHaveLength(1);
+
+    const tasksFinal = await call(app, farmPath(FARM_HT, 'tasks'), { userId: MANAGER_HT_CE });
+    const finalTask = (body(tasksFinal).items as Array<{ id: string; status: string }>).find(
+      (t) => t.id === taskId,
+    );
+    expect(finalTask?.status).toBe('done');
+  });
+
+  it('applique la limite métier de 10 révisions (422 BUSINESS_RULE_VIOLATION à la 11e) de façon cohérente avec DynamoDB', async () => {
+    const { app } = await buildLocalApp();
+    const taskId = '00000000-0000-4000-8000-000000000801';
+    const reportPath = farmPath(FARM_HT, `tasks/${taskId}/reports`);
+
+    const first = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'max-rev-1' },
+      body: { comment: 'Révision 1', photos: [] },
+    });
+    expect(first.status).toBe(201);
+
+    for (let rev = 1; rev < 10; rev += 1) {
+      const rej = await call(app, `${reportPath}/review`, {
+        method: 'POST',
+        userId: MANAGER_HT_CE,
+        body: { decision: 'rejected', reviewNote: `Retour ${rev}`, revision: rev },
+      });
+      expect(rej.status).toBe(200);
+
+      const next = await call(app, reportPath, {
+        method: 'POST',
+        userId: EMPLOYEE_HT,
+        headers: { 'idempotency-key': `max-rev-${rev + 1}` },
+        body: { comment: `Révision ${rev + 1}`, previousRevision: rev, photos: [] },
+      });
+      expect(next.status).toBe(201);
+      expect(body(next).revision).toBe(rev + 1);
+    }
+
+    const rej10 = await call(app, `${reportPath}/review`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+      body: { decision: 'rejected', reviewNote: 'Retour 10', revision: 10 },
+    });
+    expect(rej10.status).toBe(200);
+
+    const rev11 = await call(app, reportPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'max-rev-11' },
+      body: { comment: 'Révision 11 refusée', previousRevision: 10, photos: [] },
+    });
+    expect(rev11.status).toBe(422);
+    expect(body(rev11).code).toBe('BUSINESS_RULE_VIOLATION');
+  });
 });

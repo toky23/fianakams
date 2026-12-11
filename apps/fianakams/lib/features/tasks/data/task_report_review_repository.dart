@@ -29,6 +29,7 @@ class TaskReportReviewRepository {
     required String taskId,
     required TaskReportValidationStatus decision,
     String? reviewNote,
+    int? expectedRevision,
   }) async {
     if (decision != TaskReportValidationStatus.validated && decision != TaskReportValidationStatus.rejected) {
       throw const ValidationFailure(
@@ -40,7 +41,11 @@ class TaskReportReviewRepository {
     final normalized = reviewNote?.trim();
     final json = await _api.postJson(
       '/v1/organizations/$organizationId/farms/$farmId/tasks/$taskId/reports/review',
-      body: {'decision': decision.apiValue, 'reviewNote': normalized == null || normalized.isEmpty ? null : normalized},
+      body: {
+        'decision': decision.apiValue,
+        'reviewNote': normalized == null || normalized.isEmpty ? null : normalized,
+        'revision': ?expectedRevision,
+      },
     );
     return ServerTaskReport.fromJson(json);
   }
