@@ -1,15 +1,22 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:fianakams/core/api/api_client.dart';
+import 'package:fianakams/core/api/binary_put_transport.dart';
 import 'package:fianakams/core/config/app_config.dart';
 import 'package:fianakams/core/domain/local_time.dart';
+import 'package:fianakams/core/errors/app_failure.dart';
 import 'package:fianakams/core/local/demo_identity.dart';
 import 'package:fianakams/core/local/fixture_data.dart';
 import 'package:fianakams/core/local/local_backend.dart';
 import 'package:fianakams/core/storage/local_database.dart';
 import 'package:fianakams/features/farms/presentation/farm_providers.dart';
+import 'package:fianakams/features/tasks/data/fictitious_photo.dart';
+import 'package:fianakams/features/tasks/data/task_report_review_repository.dart';
 import 'package:fianakams/features/tasks/domain/task_report_review.dart';
 import 'package:fianakams/features/tasks/presentation/task_report_review_providers.dart';
 import 'package:fianakams/features/tasks/presentation/tasks_screen.dart';
@@ -201,10 +208,14 @@ void main() {
     await tester.tap(reviewBtn);
     await tester.pumpAndSettle();
 
-    // Photo encore en attente -> avertissement affiché, mention métadonnées seules explicite, et bouton « Valider le compte rendu » désactivé.
+    // Photo encore en attente -> avertissement affiché, aucun bouton « Voir la photo », et bouton « Valider le compte rendu » désactivé.
     expect(find.byKey(const Key('task-report-review-pending-photos-warning')), findsOneWidget);
     expect(find.byKey(const Key('task-report-review-photos-metadata-only-note')), findsOneWidget);
-    expect(find.textContaining('les images ne sont pas encore consultables'), findsOneWidget);
+    expect(
+      find.textContaining('Les photos en attente et les archives restent en métadonnées uniquement'),
+      findsOneWidget,
+    );
+    expect(find.byKey(Key('task-report-review-photo-view-${demoId('9801')}')), findsNothing);
     expect(find.text('collecte-fictive.png'), findsOneWidget);
     final validateBtn = tester.widget<FilledButton>(find.byKey(const Key('task-report-review-validate')));
     expect(validateBtn.onPressed, isNull);
@@ -450,6 +461,359 @@ void main() {
       expect(reviewCalls, 2);
       expect(lastReviewedRevision, 2);
       expect(find.textContaining('Décision enregistrée : Validé'), findsOneWidget);
+    },
+  );
+
+  test(
+    'ApiClient.getBinary refuse les origines hors loopback, les redirections 3xx et ne transfère aucun jeton',
+    () async {
+      Map<String, dynamic>? seenHeaders;
+      final binaryDio = Dio()
+        ..httpClientAdapter = _MemoryReviewAdapter((options) {
+          seenHeaders = options.headers;
+          return ResponseBody.fromString(
+            '',
+            302,
+            headers: {
+              'location': ['http://127.0.0.1:4999/other'],
+            },
+          );
+        });
+      final api = ApiClient(
+        Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000', headers: {'authorization': 'Bearer secret-token'})),
+        binaryDio: binaryDio,
+      );
+
+      // Origine distante ou userInfo -> ServerFailure immédiat sans requête.
+      await expectLater(
+        api.getBinary(Uri.parse('https://example.com/photo.png'), maxBytes: 1024),
+        throwsA(isA<ServerFailure>()),
+      );
+      await expectLater(
+        api.getBinary(Uri.parse('http://user:pass@127.0.0.1:4555/photo.png'), maxBytes: 1024),
+        throwsA(isA<ServerFailure>()),
+      );
+      expect(seenHeaders, isNull);
+
+      // Redirection HTTP 302 -> refusée et aucun en-tête d'auth transmis sur le client binaire.
+      await expectLater(
+        api.getBinary(Uri.parse('http://127.0.0.1:4555/photo.png'), maxBytes: 1024),
+        throwsA(isA<AppFailure>()),
+      );
+      expect(seenHeaders?['authorization'], isNull);
+      expect(seenHeaders?[localUserHeader], isNull);
+    },
+  );
+
+  test(
+    'ApiClient.getBinary borne le flux avant accumulation, annule sur dépassement et convertit une coupure après en-têtes en AppFailure',
+    () async {
+      // 1. Content-Length > maxBytes -> rejeté avant lecture du corps.
+      var contentLengthStreamCancelled = false;
+      final contentLengthController = StreamController<Uint8List>(onCancel: () => contentLengthStreamCancelled = true);
+      final dioOverContentLength = Dio()
+        ..httpClientAdapter = _MemoryReviewAdapter((_) {
+          return ResponseBody(
+            contentLengthController.stream,
+            200,
+            headers: {
+              'content-length': ['2048'],
+            },
+          );
+        });
+      final api1 = ApiClient(Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000')), binaryDio: dioOverContentLength);
+      await expectLater(
+        api1.getBinary(Uri.parse('http://127.0.0.1:4555/photo.png'), maxBytes: 512),
+        throwsA(isA<ServerFailure>()),
+      );
+      expect(contentLengthStreamCancelled, isTrue);
+
+      // 2. Flux sans Content-Length qui dépasse maxBytes -> interrompu et annulé dès le morceau fautif.
+      var chunkedCancelled = false;
+      var emittedChunks = 0;
+      late final StreamController<Uint8List> chunkedController;
+      chunkedController = StreamController<Uint8List>(
+        onListen: () {
+          emittedChunks += 1;
+          chunkedController.add(Uint8List(40));
+          emittedChunks += 1;
+          chunkedController.add(Uint8List(40)); // 80 > 64 -> doit stopper et annuler immédiatement
+        },
+        onCancel: () => chunkedCancelled = true,
+      );
+      final dioChunkedOver = Dio()
+        ..httpClientAdapter = _MemoryReviewAdapter((_) => ResponseBody(chunkedController.stream, 200));
+      final api2 = ApiClient(Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000')), binaryDio: dioChunkedOver);
+      await expectLater(
+        api2.getBinary(Uri.parse('http://127.0.0.1:4555/photo.png'), maxBytes: 64),
+        throwsA(isA<ServerFailure>()),
+      );
+      expect(chunkedCancelled, isTrue);
+      expect(emittedChunks, 2);
+
+      // 3. Coupure après en-têtes (erreur socket au milieu du flux) -> NetworkFailure (AppFailure).
+      final dropController = StreamController<Uint8List>();
+      dropController
+        ..add(Uint8List.fromList([1, 2, 3, 4]))
+        ..addError(const SocketException('Connexion interrompue après en-têtes'));
+      unawaited(dropController.close());
+      final dioDrop = Dio()..httpClientAdapter = _MemoryReviewAdapter((_) => ResponseBody(dropController.stream, 200));
+      final api3 = ApiClient(Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000')), binaryDio: dioDrop);
+      await expectLater(
+        api3.getBinary(Uri.parse('http://127.0.0.1:4555/photo.png'), maxBytes: 1024),
+        throwsA(isA<NetworkFailure>()),
+      );
+
+      // 4. Annulation en vol via BinaryRequestCancelToken -> annule le flux et lève NetworkFailure.
+      var cancelStreamCancelled = false;
+      final cancelController = StreamController<Uint8List>(onCancel: () => cancelStreamCancelled = true);
+      final dioCancel = Dio()
+        ..httpClientAdapter = _MemoryReviewAdapter((_) => ResponseBody(cancelController.stream, 200));
+      final api4 = ApiClient(Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000')), binaryDio: dioCancel);
+      final token = BinaryRequestCancelToken();
+      final future = api4.getBinary(Uri.parse('http://127.0.0.1:4555/photo.png'), maxBytes: 1024, cancelToken: token);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      token.cancel();
+      await expectLater(future, throwsA(isA<NetworkFailure>()));
+      expect(cancelStreamCancelled, isTrue);
+    },
+  );
+
+  test(
+    'TaskReportReviewRepository.fetchPhotoBytes vérifie le contexte entre download-url et getBinary et borne selon la taille annoncée',
+    () async {
+      var contextValid = true;
+      var binaryCalls = 0;
+      int? seenMaxBytes;
+
+      final apiDio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000'))
+        ..httpClientAdapter = _MemoryReviewAdapter((options) {
+          // Simule un changement de contexte pendant la requête download-url.
+          contextValid = false;
+          return ResponseBody.fromString(
+            jsonEncode({
+              'photo': {
+                'id': _photoId,
+                'fileName': 'preuve.png',
+                'mimeType': 'image/png',
+                'sizeBytes': fictitiousPngBytes.length,
+                'status': 'ready',
+                'storageKey': 'orgs/$_orgA/farms/$_farmHt/tasks/$_taskHtId/revisions/1/attachments/$_photoId.png',
+                'createdAt': '2026-04-19T12:00:00Z',
+              },
+              'download': {
+                'method': 'GET',
+                'url': 'http://127.0.0.1:4555/attachments/$_photoId',
+                'expiresAt': '2026-04-19T12:05:00Z',
+              },
+            }),
+            200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          );
+        });
+
+      final api = ApiClient(
+        apiDio,
+        webBinaryGet: ({required url, required maxBytes, cancelToken}) async {
+          binaryCalls += 1;
+          seenMaxBytes = maxBytes;
+          return fictitiousPngBytes;
+        },
+      );
+      final repo = TaskReportReviewRepository(api);
+
+      // Changement de contexte entre download-url et getBinary -> getBinary jamais appelé.
+      await expectLater(
+        repo.fetchPhotoBytes(
+          organizationId: _orgA,
+          farmId: _farmHt,
+          taskId: _taskHtId,
+          photoId: _photoId,
+          expectedRevision: 1,
+          isContextValid: () => contextValid,
+        ),
+        throwsA(isA<NetworkFailure>()),
+      );
+      expect(binaryCalls, 0);
+
+      // Quand le contexte reste valide, maxBytes est borné à la taille annoncée (et <= plafond produit).
+      final bytes = await repo.fetchPhotoBytes(
+        organizationId: _orgA,
+        farmId: _farmHt,
+        taskId: _taskHtId,
+        photoId: _photoId,
+        expectedRevision: 1,
+        isContextValid: () => true,
+      );
+      expect(binaryCalls, 1);
+      expect(seenMaxBytes, fictitiousPngBytes.length);
+      expect(bytes, fictitiousPngBytes);
+    },
+  );
+
+  testWidgets(
+    'UI localApi : éviction du cache Flutter au masquage/fermeture/changement de contexte, et nettoyage du chargement après coupure réseau',
+    (tester) async {
+      final db = LocalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+
+      var failNextBinaryWithDrop = false;
+      final apiDio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000'))
+        ..httpClientAdapter = _MemoryReviewAdapter((options) {
+          final path = options.uri.path;
+          final userId = options.headers[localUserHeader] as String? ?? employeeHt;
+          if (path == '/v1/health') return _jsonBody(200, {'status': 'ok'});
+          if (path.endsWith('/reports/attachments/$_photoId/download-url')) {
+            return _jsonBody(200, {
+              'photo': {
+                'id': _photoId,
+                'fileName': 'preuve.png',
+                'mimeType': 'image/png',
+                'sizeBytes': fictitiousPngBytes.length,
+                'status': 'ready',
+                'storageKey': 'orgs/$_orgA/farms/$_farmHt/tasks/$_taskHtId/revisions/1/attachments/$_photoId.png',
+                'createdAt': '2026-04-19T12:00:00Z',
+              },
+              'download': {
+                'method': 'GET',
+                'url': 'http://127.0.0.1:4555/attachments/$_photoId',
+                'expiresAt': '2026-04-19T12:05:00Z',
+              },
+            });
+          }
+          if (path.endsWith('/reports') && options.method == 'GET') {
+            return _jsonBody(200, {
+              'items': [
+                {
+                  'id': demoId('9801'),
+                  'organizationId': _orgA,
+                  'farmId': _farmHt,
+                  'taskId': _taskHtId,
+                  'authorUserId': employeeHt,
+                  'comment': 'Preuve prête.',
+                  'quantityNote': null,
+                  'photos': [
+                    {
+                      'id': _photoId,
+                      'fileName': 'preuve.png',
+                      'mimeType': 'image/png',
+                      'sizeBytes': fictitiousPngBytes.length,
+                      'status': 'ready',
+                      'storageKey': 'orgs/$_orgA/farms/$_farmHt/tasks/$_taskHtId/revisions/1/attachments/$_photoId.png',
+                      'createdAt': '2026-04-19T12:00:00Z',
+                    },
+                  ],
+                  'validationStatus': 'submitted',
+                  'revision': 1,
+                  'previousRevisions': const <Object>[],
+                  'submittedAt': '2026-04-19T12:00:00Z',
+                  'updatedAt': '2026-04-19T12:00:00Z',
+                },
+              ],
+              'nextCursor': null,
+            });
+          }
+          final local = LocalBackend(testFixtures, userId: userId, now: fixedNow);
+          final data = local.get(path, query: options.uri.queryParameters);
+          if (path.endsWith('/tasks') && data['items'] is List) {
+            for (final item in (data['items'] as List).whereType<Map<String, dynamic>>()) {
+              if (item['id'] == _taskHtId) item['status'] = 'submitted';
+            }
+          }
+          return _jsonBody(200, data);
+        });
+
+      final binaryDio = Dio()
+        ..httpClientAdapter = _MemoryReviewAdapter((_) {
+          if (failNextBinaryWithDrop) {
+            final controller = StreamController<Uint8List>()
+              ..add(Uint8List.fromList([137, 80, 78, 71]))
+              ..addError(const SocketException('Coupure après en-têtes'))
+              ..close();
+            return ResponseBody(controller.stream, 200);
+          }
+          return ResponseBody.fromBytes(
+            fictitiousPngBytes,
+            200,
+            headers: {
+              'content-type': ['image/png'],
+              'content-length': ['${fictitiousPngBytes.length}'],
+            },
+          );
+        });
+
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (retryCount, error) => null,
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              AppConfig.resolve(rawMode: 'local-api', rawApiBaseUrl: 'http://127.0.0.1:3000', isRelease: false),
+            ),
+            apiClientProvider.overrideWith((ref) {
+              apiDio.options.headers[localUserHeader] = ref.watch(demoUserProvider);
+              return ApiClient(apiDio, binaryDio: binaryDio);
+            }),
+            localLatencyProvider.overrideWithValue(Duration.zero),
+            fixtureDataProvider.overrideWith((ref) async => testFixtures),
+            localDatabaseProvider.overrideWithValue(db),
+            clockProvider.overrideWithValue(() => DateTime.utc(2026, 4, 19, 12, 30)),
+          ],
+          child: const MaterialApp(home: TasksScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(tester.element(find.byType(TasksScreen)));
+      container.read(demoUserProvider.notifier).select(managerHtCe);
+      container.read(farmSelectionProvider.notifier).select(_farmHt);
+      await tester.pumpAndSettle();
+
+      final reviewBtn = find.byKey(Key('task-report-review-open-$_taskHtId'));
+      await tester.ensureVisible(reviewBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(reviewBtn);
+      await tester.pumpAndSettle();
+
+      // 1. Coupure réseau après en-têtes -> erreur propre et chargement nettoyé.
+      failNextBinaryWithDrop = true;
+      await tester.tap(find.byKey(Key('task-report-review-photo-view-$_photoId')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('task-report-review-photo-loading-$_photoId')), findsNothing);
+      expect(find.byKey(Key('task-report-review-photo-error-$_photoId')), findsOneWidget);
+      expect(find.text('Réessayer'), findsOneWidget);
+
+      // 2. Réessai réussi -> image affichée, puis masquage évince le MemoryImage exact du cache Flutter.
+      failNextBinaryWithDrop = false;
+      await tester.tap(find.byKey(Key('task-report-review-photo-view-$_photoId')));
+      await tester.pumpAndSettle();
+
+      final imgFinder = find.byKey(Key('task-report-review-photo-image-$_photoId'));
+      expect(imgFinder, findsOneWidget);
+      final provider1 = tester.widget<Image>(imgFinder).image;
+      expect(PaintingBinding.instance.imageCache.containsKey(provider1), isTrue);
+
+      await tester.tap(find.byKey(Key('task-report-review-photo-hide-$_photoId')));
+      await tester.pumpAndSettle();
+      expect(imgFinder, findsNothing);
+      expect(PaintingBinding.instance.imageCache.containsKey(provider1), isFalse);
+
+      // 3. Réouverture puis fermeture du dialogue -> éviction immédiate du cache Flutter.
+      await tester.tap(find.byKey(Key('task-report-review-photo-view-$_photoId')));
+      await tester.pumpAndSettle();
+      final provider2 = tester.widget<Image>(imgFinder).image;
+      expect(PaintingBinding.instance.imageCache.containsKey(provider2), isTrue);
+
+      await tester.tap(find.byKey(const Key('task-report-review-close')));
+      await tester.pumpAndSettle();
+      expect(PaintingBinding.instance.imageCache.containsKey(provider2), isFalse);
     },
   );
 }

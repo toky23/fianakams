@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/api/binary_put_transport.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../core/local/demo_identity.dart';
 import '../../../core/ui/formatters.dart';
@@ -38,6 +39,12 @@ class _TaskReportReviewDialog extends ConsumerStatefulWidget {
 
 class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog> {
   final _noteController = TextEditingController();
+  final Map<String, MemoryImage> _loadedPhotos = {};
+  final Map<String, BinaryRequestCancelToken> _inFlightCancellations = {};
+  final Set<String> _loadingPhotoIds = {};
+  final Map<String, String> _photoErrors = {};
+  int? _activeRevision;
+  int _contextEpoch = 0;
   String? _error;
   bool _submitting = false;
   bool _closingForScopeChange = false;
@@ -47,8 +54,29 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
 
   @override
   void dispose() {
+    _clearTransientPhotos();
     _noteController.dispose();
     super.dispose();
+  }
+
+  /// Évince explicitement du cache global Flutter l'instance exacte de [MemoryImage] utilisée.
+  void _evictProvider(MemoryImage provider) {
+    PaintingBinding.instance.imageCache.evict(provider, includeLive: true);
+  }
+
+  /// Annule tout chargement en vol, évince chaque photo privée du cache Flutter et vide l'état mémoire.
+  void _clearTransientPhotos() {
+    _contextEpoch += 1;
+    for (final token in _inFlightCancellations.values) {
+      token.cancel();
+    }
+    _inFlightCancellations.clear();
+    for (final provider in _loadedPhotos.values) {
+      _evictProvider(provider);
+    }
+    _loadedPhotos.clear();
+    _loadingPhotoIds.clear();
+    _photoErrors.clear();
   }
 
   /// Revalide que le compte courant est toujours responsable autorisé de l'entreprise et de la ferme.
@@ -69,8 +97,96 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
   void _closeIfScopeChanged() {
     if (_closingForScopeChange || !mounted || _isReviewerScopeStillActive()) return;
     _closingForScopeChange = true;
+    _clearTransientPhotos();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Navigator.of(context).pop();
+    });
+  }
+
+  Future<void> _loadPhoto(ServerTaskReport report, ServerTaskReportPhoto photo) async {
+    if (photo.status != ServerTaskReportPhotoStatus.ready) return;
+    if (_loadingPhotoIds.contains(photo.id)) return;
+    if (!_isReviewerScopeStillActive()) {
+      _closeIfScopeChanged();
+      return;
+    }
+    final repo = ref.read(taskReportReviewRepositoryProvider);
+    if (repo == null) return;
+
+    final epoch = _contextEpoch;
+    final expectedRevision = report.revision;
+    final cancelToken = BinaryRequestCancelToken();
+    _inFlightCancellations[photo.id]?.cancel();
+    _inFlightCancellations[photo.id] = cancelToken;
+
+    setState(() {
+      _loadingPhotoIds.add(photo.id);
+      _photoErrors.remove(photo.id);
+    });
+
+    try {
+      final bytes = await repo.fetchPhotoBytes(
+        organizationId: widget.task.organizationId,
+        farmId: widget.task.farmId,
+        taskId: widget.task.id,
+        photoId: photo.id,
+        expectedRevision: expectedRevision,
+        cancelToken: cancelToken,
+        isContextValid: () =>
+            mounted &&
+            _contextEpoch == epoch &&
+            _activeRevision == expectedRevision &&
+            _isReviewerScopeStillActive() &&
+            ref.read(taskServerReportProvider(_key)).value?.revision == expectedRevision,
+      );
+      if (!mounted) return;
+      if (!_isReviewerScopeStillActive()) {
+        _closeIfScopeChanged();
+        return;
+      }
+      final currentRevision = ref.read(taskServerReportProvider(_key)).value?.revision;
+      if (_contextEpoch != epoch || currentRevision != expectedRevision || cancelToken.isCancelled) {
+        return;
+      }
+      final previous = _loadedPhotos[photo.id];
+      if (previous != null) _evictProvider(previous);
+      setState(() {
+        _loadingPhotoIds.remove(photo.id);
+        _loadedPhotos[photo.id] = MemoryImage(bytes);
+      });
+    } on AppFailure catch (failure) {
+      if (!mounted) return;
+      if (!_isReviewerScopeStillActive()) {
+        _closeIfScopeChanged();
+        return;
+      }
+      if (_contextEpoch != epoch || cancelToken.isCancelled) return;
+      if (failure is ConflictFailure) {
+        ref.invalidate(taskServerReportProvider(_key));
+      }
+      final previous = _loadedPhotos.remove(photo.id);
+      if (previous != null) _evictProvider(previous);
+      setState(() {
+        _loadingPhotoIds.remove(photo.id);
+        _photoErrors[photo.id] = failure.message;
+      });
+    } finally {
+      if (identical(_inFlightCancellations[photo.id], cancelToken)) {
+        _inFlightCancellations.remove(photo.id);
+      }
+      if (mounted && _contextEpoch == epoch && _loadingPhotoIds.contains(photo.id)) {
+        setState(() => _loadingPhotoIds.remove(photo.id));
+      }
+    }
+  }
+
+  void _hidePhoto(String photoId) {
+    _inFlightCancellations.remove(photoId)?.cancel();
+    final removed = _loadedPhotos.remove(photoId);
+    if (removed != null) _evictProvider(removed);
+    setState(() {
+      _loadingPhotoIds.remove(photoId);
+      _photoErrors.remove(photoId);
     });
   }
 
@@ -143,6 +259,12 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
     final theme = Theme.of(context);
     final reportAsync = ref.watch(taskServerReportProvider(_key));
     final report = reportAsync.value;
+    if (report != null && _activeRevision != report.revision) {
+      if (_activeRevision != null) {
+        _clearTransientPhotos();
+      }
+      _activeRevision = report.revision;
+    }
 
     return AlertDialog(
       key: const Key('task-report-review-dialog'),
@@ -215,7 +337,8 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
                   Text('Photos déclarées (${data.photos.length})', style: theme.textTheme.titleSmall),
                   const SizedBox(height: 2),
                   Text(
-                    'Métadonnées et état de confirmation uniquement : les images ne sont pas encore consultables dans cet écran.',
+                    'Consultation temporaire en mémoire réservée aux photos confirmées de la révision courante '
+                    '(sans sauvegarde locale). Les photos en attente et les archives restent en métadonnées uniquement.',
                     key: const Key('task-report-review-photos-metadata-only-note'),
                     style: theme.textTheme.bodySmall,
                   ),
@@ -236,30 +359,93 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: FkColors.border),
                               ),
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Icon(Icons.description_outlined, size: 22, color: FkColors.textMuted),
-                                  const SizedBox(width: FkSpacing.sm),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(photo.fileName, overflow: TextOverflow.ellipsis),
-                                        Text(
-                                          '${formatAttachmentSize(photo.sizeBytes)} · ${photo.mimeType}',
-                                          style: theme.textTheme.bodySmall,
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        photo.status == ServerTaskReportPhotoStatus.ready
+                                            ? Icons.image_outlined
+                                            : Icons.description_outlined,
+                                        size: 22,
+                                        color: FkColors.textMuted,
+                                      ),
+                                      const SizedBox(width: FkSpacing.sm),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(photo.fileName, overflow: TextOverflow.ellipsis),
+                                            Text(
+                                              '${formatAttachmentSize(photo.sizeBytes)} · ${photo.mimeType}',
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ],
                                         ),
+                                      ),
+                                      FkStatusBadge(
+                                        label: photo.status.label,
+                                        tone: switch (photo.status) {
+                                          ServerTaskReportPhotoStatus.ready => FkTone.success,
+                                          ServerTaskReportPhotoStatus.pendingUpload => FkTone.warning,
+                                          ServerTaskReportPhotoStatus.rejected => FkTone.danger,
+                                        },
+                                      ),
+                                      if (photo.status == ServerTaskReportPhotoStatus.ready) ...[
+                                        const SizedBox(width: FkSpacing.xs),
+                                        if (_loadingPhotoIds.contains(photo.id))
+                                          SizedBox(
+                                            key: Key('task-report-review-photo-loading-${photo.id}'),
+                                            width: 18,
+                                            height: 18,
+                                            child: const CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        else if (_loadedPhotos.containsKey(photo.id))
+                                          TextButton(
+                                            key: Key('task-report-review-photo-hide-${photo.id}'),
+                                            onPressed: () => _hidePhoto(photo.id),
+                                            child: const Text('Masquer'),
+                                          )
+                                        else
+                                          OutlinedButton.icon(
+                                            key: Key('task-report-review-photo-view-${photo.id}'),
+                                            onPressed: () => _loadPhoto(data, photo),
+                                            icon: const Icon(Icons.visibility_outlined, size: 16),
+                                            label: Text(
+                                              _photoErrors.containsKey(photo.id) ? 'Réessayer' : 'Voir la photo',
+                                            ),
+                                          ),
                                       ],
+                                    ],
+                                  ),
+                                  if (_loadedPhotos[photo.id] case final photoProvider?) ...[
+                                    const SizedBox(height: FkSpacing.sm),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(maxHeight: 280),
+                                        child: Image(
+                                          image: photoProvider,
+                                          key: Key('task-report-review-photo-image-${photo.id}'),
+                                          fit: BoxFit.contain,
+                                          gaplessPlayback: false,
+                                          errorBuilder: (_, _, _) => Text(
+                                            'Impossible d’afficher l’image décodée.',
+                                            style: theme.textTheme.bodySmall?.copyWith(color: FkColors.danger),
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  FkStatusBadge(
-                                    label: photo.status.label,
-                                    tone: switch (photo.status) {
-                                      ServerTaskReportPhotoStatus.ready => FkTone.success,
-                                      ServerTaskReportPhotoStatus.pendingUpload => FkTone.warning,
-                                      ServerTaskReportPhotoStatus.rejected => FkTone.danger,
-                                    },
-                                  ),
+                                  ],
+                                  if (_photoErrors[photo.id] case final photoError?) ...[
+                                    const SizedBox(height: FkSpacing.xs),
+                                    Text(
+                                      photoError,
+                                      key: Key('task-report-review-photo-error-${photo.id}'),
+                                      style: theme.textTheme.bodySmall?.copyWith(color: FkColors.danger),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -414,7 +600,12 @@ class _TaskReportReviewDialogState extends ConsumerState<_TaskReportReviewDialog
       actions: [
         TextButton(
           key: const Key('task-report-review-close'),
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          onPressed: _submitting
+              ? null
+              : () {
+                  _clearTransientPhotos();
+                  Navigator.of(context).pop();
+                },
           child: const Text('Fermer'),
         ),
         if (report != null && report.isAwaitingReview) ...[

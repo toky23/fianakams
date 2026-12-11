@@ -872,6 +872,54 @@ describe('validation et demande de correction motivée par le responsable autori
     });
     expect(confirmRev2.status).toBe(200);
 
+    // 5b. Consultation privée de la photo de la révision courante (2) : autorisée pour revision=2,
+    //     refusée en 409 pour revision=1 (obsolète), 400 pour revision invalide, et 404 pour la photo archivée de rev 1.
+    const downloadRev2Ok = await call(app, `${reportPath}/attachments/${photoRev2Id}/download-url`, {
+      userId: MANAGER_HT_CE,
+      query: { revision: '2' },
+    });
+    expect(downloadRev2Ok.status).toBe(200);
+
+    const downloadStaleRev = await call(app, `${reportPath}/attachments/${photoRev2Id}/download-url`, {
+      userId: MANAGER_HT_CE,
+      query: { revision: '1' },
+    });
+    expect(downloadStaleRev.status).toBe(409);
+
+    const downloadInvalidRev = await call(app, `${reportPath}/attachments/${photoRev2Id}/download-url`, {
+      userId: MANAGER_HT_CE,
+      query: { revision: 'abc' },
+    });
+    expect(downloadInvalidRev.status).toBe(400);
+
+    const downloadArchivedPhoto = await call(app, `${reportPath}/attachments/${photoRev1Id}/download-url`, {
+      userId: MANAGER_HT_CE,
+      query: { revision: '2' },
+    });
+    expect(downloadArchivedPhoto.status).toBe(404);
+
+    // Ancien vrai identifiant (rev 1) demandé avec la révision obsolète (revision=1) :
+    // la révision du rapport autorisé est vérifiée AVANT la recherche de photoId -> 409 CONFLICT
+    // (déclenche le rafraîchissement côté client), alors que sans revision -> 404.
+    const downloadArchivedPhotoWithStaleRev = await call(
+      app,
+      `${reportPath}/attachments/${photoRev1Id}/download-url`,
+      {
+        userId: MANAGER_HT_CE,
+        query: { revision: '1' },
+      },
+    );
+    expect(downloadArchivedPhotoWithStaleRev.status).toBe(409);
+
+    const downloadArchivedPhotoWithoutRev = await call(
+      app,
+      `${reportPath}/attachments/${photoRev1Id}/download-url`,
+      {
+        userId: MANAGER_HT_CE,
+      },
+    );
+    expect(downloadArchivedPhotoWithoutRev.status).toBe(404);
+
     // 6. Validation ciblée : une décision sur révision obsolète (revision: 1) ou sans champ `revision`
     //    (qui cible uniquement v1) renvoie 409 CONFLICT sur la révision 2.
     const staleReview = await call(app, `${reportPath}/review`, {
