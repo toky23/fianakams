@@ -86,6 +86,7 @@ export function createApp(deps: AppDependencies): App {
       now,
       deps.attachments ?? unavailableAttachmentStorage,
       taskIssues,
+      notifications,
     ),
     ...weatherRoutes({ organizations, farms, tasks, rules: weatherRules, provider: deps.weather, now }),
     ...acquisitionRoutes({ organizations, farms, acquisitions, ledger, now }),

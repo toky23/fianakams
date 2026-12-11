@@ -917,6 +917,39 @@ paths:
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/notifications/{notificationId}/read:
+    post:
+      operationId: markNotificationAsRead
+      summary: Marquer une notification comme lue
+      description: |
+        Réservé au destinataire autorisé sur une ferme accessible (et responsable
+        de la ferme pour une alerte de signalement de tâche).
+      tags: [notifications]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: notificationId
+          in: path
+          required: true
+          description: Identifiant UUID de la notification.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Notification marquée comme lue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
 components:
   securitySchemes:
     cognitoJwt:
@@ -1892,6 +1925,13 @@ components:
           $ref: '#/components/schemas/Timestamp'
         read:
           type: boolean
+        taskId:
+          $ref: '#/components/schemas/Uuid'
+          description: Identifiant de la tâche concernée (facultatif, présent pour les alertes de signalement).
+        kind:
+          type: string
+          enum: [task_issue]
+          description: Catégorie interne facultative (absente pour les notifications génériques/démo).
     WeatherObservation:
       type: object
       additionalProperties: false

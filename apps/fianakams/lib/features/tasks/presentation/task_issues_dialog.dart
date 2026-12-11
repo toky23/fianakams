@@ -9,6 +9,7 @@ import '../../../core/local/demo_identity.dart';
 import '../../../core/ui/formatters.dart';
 import '../../../core/ui/status_badge.dart';
 import '../../farms/presentation/farm_providers.dart';
+import '../../notifications/presentation/notifications_providers.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_issue.dart';
 import '../domain/task_item.dart';
@@ -154,6 +155,7 @@ class _TaskIssuesDialogState extends ConsumerState<_TaskIssuesDialog> {
       });
       ref.invalidate(taskIssuesProvider(_key));
       ref.invalidate(tasksProvider);
+      ref.invalidate(notificationsProvider);
     } on AppFailure catch (failure) {
       if (!mounted) return;
       if (!_isScopeStillActive()) {
@@ -205,6 +207,7 @@ class _TaskIssuesDialogState extends ConsumerState<_TaskIssuesDialog> {
       setState(() => _updatingIssueIds.remove(issue.id));
       ref.invalidate(taskIssuesProvider(_key));
       ref.invalidate(tasksProvider);
+      ref.invalidate(notificationsProvider);
     } on AppFailure catch (failure) {
       if (!mounted) return;
       if (!_isScopeStillActive()) {

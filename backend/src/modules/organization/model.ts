@@ -50,6 +50,7 @@ export type Membership = z.infer<typeof MembershipSchema>;
 
 export interface OrganizationRepository {
   listActiveMembershipsForUser(userId: string): Promise<Membership[]>;
+  listActiveMembershipsForOrganization?(organizationId: string): Promise<Membership[]>;
   findActiveMembership(organizationId: string, userId: string): Promise<Membership | null>;
   getOrganization(organizationId: string): Promise<Organization | null>;
 }
