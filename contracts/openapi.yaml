@@ -573,6 +573,131 @@ paths:
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/issues:
+    get:
+      operationId: listTaskIssues
+      summary: Lister les signalements de souci d'une tâche
+      description: |
+        Accessible au responsable/administrateur autorisé de la ferme et à l'employé
+        assigné à la tâche. Retourne les signalements triés du plus récent au plus ancien.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Liste des signalements de la tâche.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskIssuePage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    post:
+      operationId: createTaskIssue
+      summary: Signaler un souci sur une tâche sans la terminer
+      description: |
+        Réservé à l'employé assigné à la tâche (non terminée ni annulée). N'entraîne
+        aucune transition automatique du statut de la tâche. L'en-tête Idempotency-Key
+        garantit des réessais sans doublon. Auteur et horodatage sont imposés côté serveur.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskIssueInput'
+      responses:
+        '200':
+          description: Rejeu idempotent d'un signalement déjà créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskIssue'
+        '201':
+          description: Signalement créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskIssue'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/BusinessRuleViolation'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/tasks/{taskId}/issues/{issueId}/status:
+    post:
+      operationId: updateTaskIssueStatus
+      summary: Mettre en traitement ou résoudre un signalement de souci
+      description: |
+        Réservé au responsable ou administrateur autorisé de la ferme. Enregistre
+        chaque transition dans l'historique immuable avec auteur et date serveur.
+        Ne modifie jamais automatiquement le statut de la tâche.
+      tags: [tasks]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/TaskId'
+        - name: issueId
+          in: path
+          required: true
+          description: Identifiant UUID du signalement de souci.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskIssueStatusInput'
+      responses:
+        '200':
+          description: Signalement mis à jour avec son historique.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskIssue'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
   /v1/organizations/{organizationId}/farms/{farmId}/weather:
     get:
       operationId: getFarmWeather
@@ -1360,6 +1485,131 @@ components:
           type: string
           maxLength: 2000
           description: Consignes complémentaires de la tâche, en lecture seule. Champ facultatif, absent des anciennes réponses.
+        openBlockingIssuesCount:
+          type: integer
+          minimum: 0
+          description: Nombre de signalements bloquants encore ouverts ou en traitement sur la tâche.
+        hasBlockingIssue:
+          type: boolean
+          description: Vrai lorsqu'au moins un signalement bloquant est encore ouvert ou en traitement sur la tâche.
+    TaskIssueSeverity:
+      type: string
+      enum: [low, medium, high, critical]
+    TaskIssueStatus:
+      type: string
+      enum: [open, in_progress, resolved]
+    TaskIssueHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [status, changedByUserId, changedAt, note]
+      properties:
+        status:
+          $ref: '#/components/schemas/TaskIssueStatus'
+        changedByUserId:
+          $ref: '#/components/schemas/Uuid'
+        changedAt:
+          $ref: '#/components/schemas/Timestamp'
+        note:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 2000
+            - type: 'null'
+    TaskIssue:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - organizationId
+        - farmId
+        - taskId
+        - authorUserId
+        - description
+        - severity
+        - isBlocking
+        - status
+        - createdAt
+        - updatedAt
+        - handledByUserId
+        - resolvedAt
+        - history
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        taskId:
+          $ref: '#/components/schemas/Uuid'
+        authorUserId:
+          $ref: '#/components/schemas/Uuid'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        severity:
+          $ref: '#/components/schemas/TaskIssueSeverity'
+        isBlocking:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/TaskIssueStatus'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        handledByUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        resolvedAt:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        history:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TaskIssueHistoryEntry'
+    CreateTaskIssueInput:
+      type: object
+      additionalProperties: false
+      required: [description, severity, isBlocking]
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        severity:
+          $ref: '#/components/schemas/TaskIssueSeverity'
+        isBlocking:
+          type: boolean
+    UpdateTaskIssueStatusInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [in_progress, resolved]
+        note:
+          oneOf:
+            - type: string
+              maxLength: 2000
+            - type: 'null'
+    TaskIssuePage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskIssue'
+        nextCursor:
+          oneOf:
+            - type: string
+            - type: 'null'
     TaskReportPhotoInput:
       type: object
       additionalProperties: false

@@ -13,6 +13,8 @@ import '../domain/task_item.dart';
 import '../domain/task_overdue.dart';
 import '../domain/task_report_draft.dart';
 import 'task_instructions_dialog.dart';
+import 'task_issues_dialog.dart';
+import 'task_issues_providers.dart';
 import 'task_recurrence_preview_dialog.dart';
 import 'task_report_draft_dialog.dart';
 import 'task_report_drafts_providers.dart';
@@ -102,6 +104,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 
     final canSyncReports = ref.watch(canSyncTaskReportsProvider);
     final canReviewReports = ref.watch(canReviewTaskReportsProvider);
+    final canUseIssues = ref.watch(canUseTaskIssuesProvider);
     final managedFarmIds = scope == null
         ? const <String>{}
         : scope.farms.where((f) => f.isManager).map((f) => f.farm.id).toSet();
@@ -111,6 +114,22 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         task.organizationId == organizationId &&
         managedFarmIds.contains(task.farmId) &&
         (task.status == TaskStatus.submitted || task.status == TaskStatus.done || task.status == TaskStatus.inProgress);
+    bool canOpenTaskIssues(TaskItem task) =>
+        canUseIssues &&
+        scopeReady &&
+        task.organizationId == organizationId &&
+        (managedFarmIds.contains(task.farmId) || task.assigneeUserId == currentUserId);
+    void openIssues(TaskItem task) {
+      final userId = currentUserId;
+      if (userId == null || !canOpenTaskIssues(task)) return;
+      showTaskIssuesDialog(
+        context,
+        task: task,
+        currentUserId: userId,
+        isFarmManager: managedFarmIds.contains(task.farmId),
+      );
+    }
+
     void openReview(TaskItem task) {
       final userId = currentUserId;
       if (userId == null || !canReviewTask(task)) return;
@@ -232,6 +251,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                         onOpenReportDraft: scopeReady ? openDraft : null,
                         canReviewReport: canReviewTask,
                         onOpenReportReview: canReviewReports && scopeReady ? openReview : null,
+                        canOpenIssues: canOpenTaskIssues,
+                        onOpenIssues: canUseIssues && scopeReady ? openIssues : null,
                       ),
                     )
                   : TaskCardList(
@@ -244,6 +265,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       onOpenReportDraft: scopeReady ? openDraft : null,
                       canReviewReport: canReviewTask,
                       onOpenReportReview: canReviewReports && scopeReady ? openReview : null,
+                      canOpenIssues: canOpenTaskIssues,
+                      onOpenIssues: canUseIssues && scopeReady ? openIssues : null,
                     ),
             ),
           ),

@@ -22,6 +22,7 @@ import { AnimalBatchSchema } from '../../modules/livestock/model.js';
 import { NotificationSchema } from '../../modules/notifications/model.js';
 import { MembershipSchema, OrganizationSchema } from '../../modules/organization/model.js';
 import { TaskSchema } from '../../modules/tasks/model.js';
+import { createMemoryTaskIssuesRepository } from './task-issues.js';
 import { createMemoryTaskReportsRepository } from './task-reports.js';
 import { WeatherDemoEntrySchema } from '../../modules/weather/demo-provider.js';
 import { WeatherRuleSchema } from '../../modules/weather/model.js';
@@ -213,6 +214,7 @@ const inFarm = (organizationId: string, farmId: string) => (e: { organizationId:
 export function createFixtureRepositories(data: FixtureData): Repositories {
   const tasks = data.tasks.map((task) => ({ ...task }));
   const taskReports = createMemoryTaskReportsRepository(tasks);
+  const taskIssues = createMemoryTaskIssuesRepository();
   return {
     organizations: {
       async listActiveMembershipsForUser(userId) {
@@ -274,6 +276,7 @@ export function createFixtureRepositories(data: FixtureData): Repositories {
       },
     },
     taskReports,
+    taskIssues,
     notifications: {
       async listForRecipient(organizationId, recipientUserId) {
         return data.notifications

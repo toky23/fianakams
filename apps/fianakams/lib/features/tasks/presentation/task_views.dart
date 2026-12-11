@@ -123,6 +123,8 @@ class TaskTable extends StatelessWidget {
     this.onOpenReportDraft,
     this.canReviewReport,
     this.onOpenReportReview,
+    this.canOpenIssues,
+    this.onOpenIssues,
   });
   final List<TaskItem> tasks;
 
@@ -151,6 +153,12 @@ class TaskTable extends StatelessWidget {
   /// Ouvre l'examen responsable du compte rendu serveur d'une tâche éligible.
   final void Function(TaskItem task)? onOpenReportReview;
 
+  /// Indique si le dialogue de signalements de souci est accessible sur la tâche.
+  final bool Function(TaskItem task)? canOpenIssues;
+
+  /// Ouvre le dialogue de signalements de souci sur la tâche.
+  final void Function(TaskItem task)? onOpenIssues;
+
   TaskReportDraft? _draftFor(TaskItem task) {
     final draft = reportDrafts[task.id];
     if (draft == null) return null;
@@ -165,6 +173,8 @@ class TaskTable extends StatelessWidget {
   bool _canEdit(TaskItem task) => onOpenReportDraft != null && (canEditReportDraft?.call(task) ?? false);
 
   bool _canReview(TaskItem task) => onOpenReportReview != null && (canReviewReport?.call(task) ?? false);
+
+  bool _canIssues(TaskItem task) => onOpenIssues != null && (canOpenIssues?.call(task) ?? false);
 
   bool get _showReportColumn => tasks.any((t) => _canEdit(t) || _canReview(t) || _draftFor(t) != null);
 
@@ -253,13 +263,23 @@ class TaskTable extends StatelessWidget {
     final draft = _draftFor(task);
     final editable = _canEdit(task);
     final reviewable = _canReview(task);
-    if (!editable && !reviewable && draft == null) return const Text('—');
+    final issuable = _canIssues(task);
+    if (!editable && !reviewable && !issuable && draft == null && !task.hasBlockingIssue) return const Text('—');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (task.hasBlockingIssue) ...[
+          FkStatusBadge(
+            key: Key('task-blocking-issue-badge-${task.id}'),
+            label: 'Souci bloquant',
+            tone: FkTone.danger,
+            icon: Icons.block_outlined,
+          ),
+          const SizedBox(width: FkSpacing.xs),
+        ],
         if (draft != null) ...[
           TaskReportDraftBadge(key: Key('task-report-badge-${task.id}'), draft: draft),
-          if (editable || reviewable) const SizedBox(width: FkSpacing.sm),
+          if (editable || reviewable || issuable) const SizedBox(width: FkSpacing.sm),
         ],
         if (editable) ...[
           TextButton.icon(
@@ -268,9 +288,9 @@ class TaskTable extends StatelessWidget {
             icon: const Icon(Icons.edit_note_outlined, size: 18),
             label: Text(draft == null ? 'Brouillon local' : 'Modifier'),
           ),
-          if (reviewable) const SizedBox(width: FkSpacing.xs),
+          if (reviewable || issuable) const SizedBox(width: FkSpacing.xs),
         ],
-        if (reviewable)
+        if (reviewable) ...[
           TextButton.icon(
             key: Key('task-report-review-open-${task.id}'),
             onPressed: () => onOpenReportReview!(task),
@@ -279,6 +299,15 @@ class TaskTable extends StatelessWidget {
               size: 18,
             ),
             label: Text(task.status == TaskStatus.submitted ? 'Examiner' : 'Voir le compte rendu'),
+          ),
+          if (issuable) const SizedBox(width: FkSpacing.xs),
+        ],
+        if (issuable)
+          TextButton.icon(
+            key: Key('task-issues-open-${task.id}'),
+            onPressed: () => onOpenIssues!(task),
+            icon: const Icon(Icons.report_problem_outlined, size: 18),
+            label: const Text('Soucis'),
           ),
       ],
     );
@@ -298,6 +327,8 @@ class TaskCardList extends StatelessWidget {
     this.onOpenReportDraft,
     this.canReviewReport,
     this.onOpenReportReview,
+    this.canOpenIssues,
+    this.onOpenIssues,
   });
   final List<TaskItem> tasks;
   final String Function(String farmId)? farmLabel;
@@ -324,6 +355,12 @@ class TaskCardList extends StatelessWidget {
   /// Ouvre l'examen responsable du compte rendu serveur d'une tâche éligible.
   final void Function(TaskItem task)? onOpenReportReview;
 
+  /// Indique si le dialogue de signalements de souci est accessible sur la tâche.
+  final bool Function(TaskItem task)? canOpenIssues;
+
+  /// Ouvre le dialogue de signalements de souci sur la tâche.
+  final void Function(TaskItem task)? onOpenIssues;
+
   TaskReportDraft? _draftFor(TaskItem task) {
     final draft = reportDrafts[task.id];
     if (draft == null) return null;
@@ -338,6 +375,8 @@ class TaskCardList extends StatelessWidget {
   bool _canEdit(TaskItem task) => onOpenReportDraft != null && (canEditReportDraft?.call(task) ?? false);
 
   bool _canReview(TaskItem task) => onOpenReportReview != null && (canReviewReport?.call(task) ?? false);
+
+  bool _canIssues(TaskItem task) => onOpenIssues != null && (canOpenIssues?.call(task) ?? false);
 
   @override
   Widget build(BuildContext context) {
@@ -417,6 +456,20 @@ class TaskCardList extends StatelessWidget {
                                           ? 'Examiner le compte rendu'
                                           : 'Voir le compte rendu',
                                     ),
+                                  ),
+                                if (task.hasBlockingIssue)
+                                  FkStatusBadge(
+                                    key: Key('task-blocking-issue-badge-${task.id}'),
+                                    label: 'Souci bloquant',
+                                    tone: FkTone.danger,
+                                    icon: Icons.block_outlined,
+                                  ),
+                                if (_canIssues(task))
+                                  TextButton.icon(
+                                    key: Key('task-issues-open-${task.id}'),
+                                    onPressed: () => onOpenIssues!(task),
+                                    icon: const Icon(Icons.report_problem_outlined, size: 18),
+                                    label: const Text('Soucis'),
                                   ),
                               ],
                             ),
