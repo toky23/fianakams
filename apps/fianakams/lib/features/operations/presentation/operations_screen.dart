@@ -9,12 +9,14 @@ import '../../../core/ui/formatters.dart';
 import '../../../core/ui/state_views.dart';
 import '../../../core/ui/status_badge.dart';
 import '../../crops/presentation/crops_providers.dart';
+import '../../crops/presentation/plot_cycles_dialog.dart';
 import '../../farms/domain/farm.dart';
 import '../../farms/presentation/farm_providers.dart';
 import '../../farms/presentation/farm_selector.dart';
 import '../../livestock/domain/animal_batch.dart';
 import '../../livestock/presentation/livestock_providers.dart';
 import '../../organization/presentation/organization_providers.dart';
+import '../../tasks/presentation/task_report_drafts_providers.dart';
 
 String hectares(String value) => '${ExactDecimal.display(value)} ha';
 
@@ -100,6 +102,13 @@ class _PlotsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final landNames = {for (final l in ref.watch(landsProvider).value ?? const <Land>[]) l.id: l.name};
+    final canViewCycles = ref.watch(canViewCropCyclesProvider);
+    final orgAsync = ref.watch(currentOrganizationProvider);
+    final scopeAsync = ref.watch(farmScopeProvider);
+    final currentUserId = ref.watch(taskCurrentUserIdProvider);
+    final organizationId = orgAsync.isLoading || orgAsync.hasError ? null : orgAsync.value?.organization.id;
+    final scope = scopeAsync.isLoading || scopeAsync.hasError ? null : scopeAsync.value;
+    final managedFarmIds = scope?.farms.where((f) => f.isManager).map((f) => f.farm.id).toSet() ?? const <String>{};
     return AsyncValueView(
       value: ref.watch(plotsProvider),
       onRetry: () => retryFromOrganization(ref, plotsProvider),
@@ -114,6 +123,16 @@ class _PlotsTab extends ConsumerWidget {
               child: FkCard(
                 padding: EdgeInsets.zero,
                 child: ListTile(
+                  key: Key('plot-item-${plot.id}'),
+                  onTap: canViewCycles && organizationId != null && scope != null && currentUserId != null
+                      ? () => showPlotCyclesDialog(
+                          context,
+                          organizationId: organizationId,
+                          initialUserId: currentUserId,
+                          plot: plot,
+                          isFarmManager: managedFarmIds.contains(plot.farmId),
+                        )
+                      : null,
                   leading: const FkIconBadge(icon: Icons.crop_square, color: FkColors.teal),
                   title: Text(plot.name),
                   subtitle: Text(
