@@ -20,6 +20,7 @@ import {
   IdempotencyKeySchema,
   ReviewTaskReportInputSchema,
   TASK_REPORT_IDEMPOTENCY_TTL_SECONDS,
+  TASK_REPORT_MAX_REVISIONS,
   buildPhotoStorageKey,
   computeReportPayloadFingerprint,
   deterministicReportId,
@@ -100,8 +101,16 @@ export function tasksRoutes(
         const input = parseOrThrow(CreateTaskReportInputSchema, request.body);
 
         const submittedAt = now();
+        const previousRevision = input.previousRevision ?? null;
+        if (previousRevision !== null && previousRevision >= TASK_REPORT_MAX_REVISIONS) {
+          throw errors.businessRule(
+            `Nombre maximal de révisions atteint (${TASK_REPORT_MAX_REVISIONS}) pour ce compte rendu.`,
+          );
+        }
+        const nextRevision = previousRevision === null ? 1 : previousRevision + 1;
         const report = {
-          id: deterministicReportId(organizationId, farmId, taskId),
+          id: deterministicReportId(organizationId, farmId, taskId, nextRevision),
+          revision: nextRevision,
           organizationId,
           farmId,
           taskId,
@@ -110,7 +119,7 @@ export function tasksRoutes(
           quantityNote: normalizeQuantityNote(input.quantityNote),
           photos: input.photos.map((photo) => ({
             id: photo.id,
-            storageKey: buildPhotoStorageKey(organizationId, farmId, taskId, photo.id),
+            storageKey: buildPhotoStorageKey(organizationId, farmId, taskId, photo.id, nextRevision),
             fileName: photo.fileName,
             mimeType: photo.mimeType,
             sizeBytes: photo.sizeBytes,
@@ -121,6 +130,7 @@ export function tasksRoutes(
           reviewedByUserId: null,
           reviewedAt: null,
           reviewNote: null,
+          previousRevisions: [],
         };
 
         const result = await taskReports.submitReport({
@@ -130,6 +140,7 @@ export function tasksRoutes(
           userId: context.membership.userId,
           idempotencyKey,
           payloadFingerprint: computeReportPayloadFingerprint(organizationId, farmId, taskId, input),
+          previousRevision,
           report,
           expiresAtEpochSeconds:
             Math.floor(submittedAt.getTime() / 1000) + TASK_REPORT_IDEMPOTENCY_TTL_SECONDS,
@@ -177,6 +188,7 @@ export function tasksRoutes(
           decision: input.decision,
           reviewNote: normalizeReviewNote(input.reviewNote),
           reviewedAt: now().toISOString(),
+          expectedRevision: input.revision ?? 1,
         });
         return jsonResponse(200, reviewed, request.requestId);
       },

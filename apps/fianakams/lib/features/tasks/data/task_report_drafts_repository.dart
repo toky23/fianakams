@@ -69,6 +69,7 @@ class TaskReportDraftsRepository {
     String? quantityNote,
     required List<PendingTaskPhoto> photos,
     required DateTime now,
+    int? previousRevision,
   }) async {
     if (!canEditTaskReportDraft(task: task, currentUserId: userId)) {
       throw const PermissionFailure();
@@ -110,6 +111,7 @@ class TaskReportDraftsRepository {
         quantityNote: normalizedQuantity == null || normalizedQuantity.isEmpty ? null : normalizedQuantity,
         now: utcNow,
         photos: companions,
+        previousRevision: previousRevision,
       );
     } on DraftFrozenException {
       throw const ConflictFailure();
@@ -190,6 +192,30 @@ class TaskReportDraftsRepository {
     return _draftFromRow(row, photoRows.map(_photoFromRow).toList(growable: false));
   }
 
+  /// Lit une génération précise de brouillon (liée à `draftId`, `previousRevision` et `idempotencyKey`)
+  /// pour empêcher tout envoi obsolète de relire ou marquer une nouvelle génération.
+  Future<TaskReportDraft?> getByGeneration({
+    required TaskReportDraft draft,
+    required String expectedIdempotencyKey,
+  }) async {
+    final row = await _database.findTaskReportDraftByGeneration(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      expectedPreviousRevision: draft.previousRevision,
+      expectedIdempotencyKey: expectedIdempotencyKey,
+    );
+    if (row == null) return null;
+    final photoRows = await _database.listPendingPhotoRows(
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      draftIds: [row.id],
+    );
+    return _draftFromRow(row, photoRows.map(_photoFromRow).toList(growable: false));
+  }
+
   /// Indique si ce compte a au moins un brouillon `queued`/`syncing` enregistré localement.
   /// Ne retourne aucune donnée et ne permet jamais un envoi hors périmètre.
   Future<bool> hasAnySyncableForUser(String userId) => _database.hasAnySyncableTaskReportDraftForUser(userId);
@@ -205,78 +231,132 @@ class TaskReportDraftsRepository {
     return all.values.where((draft) => draft.needsSync).toList(growable: false);
   }
 
-  Future<void> markSyncing({required TaskReportDraft draft, required String idempotencyKey, required DateTime now}) =>
-      _database.updateTaskReportDraftSyncState(
-        organizationId: draft.organizationId,
-        userId: draft.userId,
-        farmId: draft.farmId,
-        taskId: draft.taskId,
-        syncStatus: TaskReportLocalStatus.syncing.storageValue,
-        idempotencyKey: Value(idempotencyKey),
-        lastSyncError: const Value(null),
-        updatedAt: now.toUtc(),
-      );
-
-  Future<void> markServerReportSubmitted({
+  Future<bool> markSyncing({
     required TaskReportDraft draft,
+    required String idempotencyKey,
+    required DateTime now,
+  }) async {
+    final updated = await _database.updateTaskReportDraftSyncState(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      expectedPreviousRevision: draft.previousRevision,
+      expectedIdempotencyKey: draft.idempotencyKey,
+      allowedSyncStatuses: const ['queued', 'syncing'],
+      syncStatus: TaskReportLocalStatus.syncing.storageValue,
+      idempotencyKey: Value(idempotencyKey),
+      lastSyncError: const Value(null),
+      updatedAt: now.toUtc(),
+    );
+    return updated > 0;
+  }
+
+  Future<bool> markServerReportSubmitted({
+    required TaskReportDraft draft,
+    required String expectedIdempotencyKey,
     required String serverReportId,
     required DateTime now,
-  }) => _database.updateTaskReportDraftSyncState(
-    organizationId: draft.organizationId,
-    userId: draft.userId,
-    farmId: draft.farmId,
-    taskId: draft.taskId,
-    syncStatus: TaskReportLocalStatus.syncing.storageValue,
-    serverReportId: Value(serverReportId),
-    lastSyncError: const Value(null),
-    updatedAt: now.toUtc(),
-  );
+  }) async {
+    final updated = await _database.updateTaskReportDraftSyncState(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      expectedPreviousRevision: draft.previousRevision,
+      expectedIdempotencyKey: expectedIdempotencyKey,
+      allowedSyncStatuses: const ['queued', 'syncing'],
+      syncStatus: TaskReportLocalStatus.syncing.storageValue,
+      serverReportId: Value(serverReportId),
+      lastSyncError: const Value(null),
+      updatedAt: now.toUtc(),
+    );
+    return updated > 0;
+  }
 
-  Future<void> markPhotoStatus({
+  Future<bool> markPhotoStatus({
     required TaskReportDraft draft,
     required String photoId,
     required PendingPhotoStatus status,
-  }) => _database.updatePendingPhotoUploadStatus(
-    organizationId: draft.organizationId,
-    userId: draft.userId,
-    farmId: draft.farmId,
-    taskId: draft.taskId,
-    photoId: photoId,
-    uploadStatus: status.storageValue,
-  );
+  }) async {
+    final updated = await _database.updatePendingPhotoUploadStatus(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      photoId: photoId,
+      uploadStatus: status.storageValue,
+    );
+    return updated > 0;
+  }
 
-  Future<void> markSynced({required TaskReportDraft draft, required DateTime now}) =>
-      _database.updateTaskReportDraftSyncState(
-        organizationId: draft.organizationId,
-        userId: draft.userId,
-        farmId: draft.farmId,
-        taskId: draft.taskId,
-        syncStatus: TaskReportLocalStatus.synced.storageValue,
-        lastSyncError: const Value(null),
-        updatedAt: now.toUtc(),
-      );
+  Future<bool> markSynced({
+    required TaskReportDraft draft,
+    required String expectedIdempotencyKey,
+    required DateTime now,
+  }) async {
+    final updated = await _database.updateTaskReportDraftSyncState(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      expectedPreviousRevision: draft.previousRevision,
+      expectedIdempotencyKey: expectedIdempotencyKey,
+      allowedSyncStatuses: const ['queued', 'syncing'],
+      syncStatus: TaskReportLocalStatus.synced.storageValue,
+      lastSyncError: const Value(null),
+      updatedAt: now.toUtc(),
+    );
+    return updated > 0;
+  }
 
-  Future<void> markRetryLater({required TaskReportDraft draft, required String errorMessage, required DateTime now}) =>
-      _database.updateTaskReportDraftSyncState(
-        organizationId: draft.organizationId,
-        userId: draft.userId,
-        farmId: draft.farmId,
-        taskId: draft.taskId,
-        syncStatus: TaskReportLocalStatus.queued.storageValue,
-        lastSyncError: Value(errorMessage),
-        updatedAt: now.toUtc(),
-      );
+  Future<bool> markRetryLater({
+    required TaskReportDraft draft,
+    required String expectedIdempotencyKey,
+    required String errorMessage,
+    required DateTime now,
+  }) async {
+    final updated = await _database.updateTaskReportDraftSyncState(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      expectedPreviousRevision: draft.previousRevision,
+      expectedIdempotencyKey: expectedIdempotencyKey,
+      allowedSyncStatuses: const ['queued', 'syncing'],
+      syncStatus: TaskReportLocalStatus.queued.storageValue,
+      lastSyncError: Value(errorMessage),
+      updatedAt: now.toUtc(),
+    );
+    return updated > 0;
+  }
 
-  Future<void> markSyncFailed({required TaskReportDraft draft, required String errorMessage, required DateTime now}) =>
-      _database.updateTaskReportDraftSyncState(
-        organizationId: draft.organizationId,
-        userId: draft.userId,
-        farmId: draft.farmId,
-        taskId: draft.taskId,
-        syncStatus: TaskReportLocalStatus.syncFailed.storageValue,
-        lastSyncError: Value(errorMessage),
-        updatedAt: now.toUtc(),
-      );
+  Future<bool> markSyncFailed({
+    required TaskReportDraft draft,
+    required String expectedIdempotencyKey,
+    required String errorMessage,
+    required DateTime now,
+  }) async {
+    final updated = await _database.updateTaskReportDraftSyncState(
+      draftId: draft.id,
+      organizationId: draft.organizationId,
+      userId: draft.userId,
+      farmId: draft.farmId,
+      taskId: draft.taskId,
+      expectedPreviousRevision: draft.previousRevision,
+      expectedIdempotencyKey: expectedIdempotencyKey,
+      allowedSyncStatuses: const ['queued', 'syncing'],
+      syncStatus: TaskReportLocalStatus.syncFailed.storageValue,
+      lastSyncError: Value(errorMessage),
+      updatedAt: now.toUtc(),
+    );
+    return updated > 0;
+  }
 
   /// Fabrique un objet [PendingTaskPhoto] local avec identifiant unique avant sauvegarde.
   PendingTaskPhoto createPendingPhoto({
@@ -309,6 +389,7 @@ class TaskReportDraftsRepository {
     idempotencyKey: row.idempotencyKey,
     serverReportId: row.serverReportId,
     lastSyncError: row.lastSyncError,
+    previousRevision: row.previousRevision,
   );
 
   static PendingTaskPhoto _photoFromRow(PendingTaskReportPhotoRow row) => PendingTaskPhoto(

@@ -1,6 +1,9 @@
 import type { Task } from '../../modules/tasks/model.js';
 import {
+  TASK_REPORT_MAX_REVISIONS,
   TaskReportSchema,
+  archiveRejectedReportRevision,
+  collectHistoricalPhotoIds,
   type ConfirmTaskReportPhotoCommand,
   type ReviewTaskReportCommand,
   type SubmitTaskReportCommand,
@@ -73,11 +76,47 @@ export function createMemoryTaskReportsRepository(tasks: Task[]): TaskReportsRep
       }
 
       const key = taskKey(command.organizationId, command.farmId, command.taskId);
-      if (task.status === 'submitted' || reportsByTask.has(key)) {
-        throw errors.conflict('Un compte rendu a déjà été soumis pour cette tâche.');
+      const existing = reportsByTask.get(key);
+      let stored: TaskReport;
+
+      if (command.previousRevision === null) {
+        if (task.status === 'submitted' || existing !== undefined) {
+          throw errors.conflict('Un compte rendu a déjà été soumis pour cette tâche.');
+        }
+        stored = structuredClone(validatedReport);
+      } else {
+        if (existing === undefined) {
+          throw errors.conflict('La révision ciblée est introuvable ou obsolète.');
+        }
+        if (existing.validationStatus !== 'rejected' || task.status !== 'in_progress') {
+          throw errors.conflict('Seul un compte rendu retourné pour correction peut être renvoyé.');
+        }
+        if (existing.revision !== command.previousRevision) {
+          throw errors.conflict('La révision ciblée est obsolète. Rechargez le compte rendu.');
+        }
+        if (existing.revision >= TASK_REPORT_MAX_REVISIONS) {
+          throw errors.businessRule(
+            `Nombre maximal de révisions atteint (${TASK_REPORT_MAX_REVISIONS}) pour ce compte rendu.`,
+          );
+        }
+        const historicalPhotoIds = collectHistoricalPhotoIds(existing);
+        if (validatedReport.photos.some((p) => historicalPhotoIds.has(p.id))) {
+          throw errors.validation({
+            photos: [
+              'Un identifiant de photo déjà utilisé dans une révision précédente ne peut pas être réutilisé.',
+            ],
+          });
+        }
+        const archived = archiveRejectedReportRevision(existing);
+        stored = structuredClone(
+          TaskReportSchema.parse({
+            ...validatedReport,
+            revision: existing.revision + 1,
+            previousRevisions: [...existing.previousRevisions, archived],
+          }),
+        );
       }
 
-      const stored = structuredClone(validatedReport);
       reportsByTask.set(key, stored);
       idempotency.set(scopedIdempKey, {
         payloadFingerprint: command.payloadFingerprint,
@@ -152,6 +191,12 @@ export function createMemoryTaskReportsRepository(tasks: Task[]): TaskReportsRep
       const report = reportsByTask.get(key);
       if (!report) {
         throw errors.notFound();
+      }
+
+      if (report.revision !== command.expectedRevision) {
+        throw errors.conflict(
+          'Ce compte rendu a été mis à jour vers une nouvelle révision. Rechargez-le avant de décider.',
+        );
       }
 
       if (report.validationStatus !== 'submitted' || task.status !== 'submitted') {

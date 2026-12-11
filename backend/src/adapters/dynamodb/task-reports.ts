@@ -1,6 +1,9 @@
 import { TaskSchema, type Task } from '../../modules/tasks/model.js';
 import {
+  TASK_REPORT_MAX_REVISIONS,
   TaskReportSchema,
+  archiveRejectedReportRevision,
+  collectHistoricalPhotoIds,
   type ConfirmTaskReportPhotoCommand,
   type ReviewTaskReportCommand,
   type SubmitTaskReportCommand,
@@ -107,9 +110,11 @@ function normalizeLegacyReportFields(raw: unknown): unknown {
   const record = raw as Record<string, unknown>;
   return {
     ...record,
+    revision: record.revision === undefined ? 1 : record.revision,
     reviewedByUserId: record.reviewedByUserId === undefined ? null : record.reviewedByUserId,
     reviewedAt: record.reviewedAt === undefined ? null : record.reviewedAt,
     reviewNote: record.reviewNote === undefined ? null : record.reviewNote,
+    previousRevisions: record.previousRevisions === undefined ? [] : record.previousRevisions,
   };
 }
 
@@ -289,13 +294,168 @@ export function createDynamoDbTaskReportsRepository(
           'Impossible de soumettre un compte rendu sur une tâche déjà terminée ou annulée.',
         );
       }
-      if (task.status === 'submitted') {
-        throw errors.conflict('Un compte rendu a déjà été soumis pour cette tâche.');
-      }
 
       const taskPk = farmPartitionKey(org, farm);
       const taskSk = taskSortKey(taskId);
       const reportSk = reportSortKey(taskId);
+
+      if (command.previousRevision !== null) {
+        const currentReportItem = await options.client.getItem({
+          TableName: tasksTableName,
+          Key: { pk: taskPk, sk: reportSk },
+          ConsistentRead: true,
+        });
+        if (!currentReportItem.Item) {
+          throw errors.conflict('La révision ciblée est introuvable ou obsolète.');
+        }
+        const existingReport = parseStoredReport(currentReportItem.Item, org, farm, taskId);
+        if (existingReport.validationStatus !== 'rejected' || task.status !== 'in_progress') {
+          throw errors.conflict('Seul un compte rendu retourné pour correction peut être renvoyé.');
+        }
+        if (existingReport.revision !== command.previousRevision) {
+          throw errors.conflict('La révision ciblée est obsolète. Rechargez le compte rendu.');
+        }
+        if (existingReport.revision >= TASK_REPORT_MAX_REVISIONS) {
+          throw errors.businessRule(
+            `Nombre maximal de révisions atteint (${TASK_REPORT_MAX_REVISIONS}) pour ce compte rendu.`,
+          );
+        }
+        const historicalPhotoIds = collectHistoricalPhotoIds(existingReport);
+        if (validatedReport.photos.some((p) => historicalPhotoIds.has(p.id))) {
+          throw errors.validation({
+            photos: [
+              'Un identifiant de photo déjà utilisé dans une révision précédente ne peut pas être réutilisé.',
+            ],
+          });
+        }
+
+        const archived = archiveRejectedReportRevision(existingReport);
+        const nextReport = TaskReportSchema.parse({
+          ...validatedReport,
+          revision: existingReport.revision + 1,
+          previousRevisions: [...existingReport.previousRevisions, archived],
+        });
+        const revisionCondition =
+          command.previousRevision === 1
+            ? '(attribute_not_exists(revision) OR revision = :expectedPrevRev)'
+            : 'revision = :expectedPrevRev';
+
+        try {
+          await options.client.transactWriteItems({
+            TransactItems: [
+              {
+                Update: {
+                  TableName: tasksTableName,
+                  Key: { pk: taskPk, sk: reportSk },
+                  UpdateExpression:
+                    'SET id = :id, revision = :nextRevision, authorUserId = :authorUserId, comment = :comment, quantityNote = :quantityNote, photos = :photos, validationStatus = :submitted, submittedAt = :submittedAt, reviewedByUserId = :nullVal, reviewedAt = :nullVal, reviewNote = :nullVal, previousRevisions = :previousRevisions',
+                  ConditionExpression: `attribute_exists(pk) AND validationStatus = :rejected AND ${revisionCondition}`,
+                  ExpressionAttributeValues: {
+                    ':id': nextReport.id,
+                    ':nextRevision': nextReport.revision,
+                    ':authorUserId': nextReport.authorUserId,
+                    ':comment': nextReport.comment,
+                    ':quantityNote': nextReport.quantityNote,
+                    ':photos': nextReport.photos,
+                    ':submitted': 'submitted',
+                    ':submittedAt': nextReport.submittedAt,
+                    ':nullVal': null,
+                    ':previousRevisions': nextReport.previousRevisions,
+                    ':rejected': 'rejected',
+                    ':expectedPrevRev': command.previousRevision,
+                  },
+                },
+              },
+              {
+                Put: {
+                  TableName: idempotencyTableName,
+                  Item: {
+                    pk: idempPk,
+                    sk: idempSk,
+                    entityType: 'IDEMPOTENCY',
+                    organizationId: org,
+                    userId,
+                    action: IDEMPOTENCY_ACTION_SUBMIT_REPORT,
+                    payloadFingerprint: command.payloadFingerprint,
+                    report: nextReport,
+                    expiresAt: command.expiresAtEpochSeconds,
+                  },
+                  ConditionExpression: CREATE_IF_ABSENT_CONDITION,
+                },
+              },
+              {
+                Update: {
+                  TableName: tasksTableName,
+                  Key: { pk: taskPk, sk: taskSk },
+                  UpdateExpression: 'SET #status = :submitted',
+                  ConditionExpression:
+                    'attribute_exists(pk) AND assigneeUserId = :userId AND #status = :inProgress',
+                  ExpressionAttributeNames: { '#status': 'status' },
+                  ExpressionAttributeValues: {
+                    ':submitted': 'submitted',
+                    ':userId': userId,
+                    ':inProgress': 'in_progress',
+                  },
+                },
+              },
+            ],
+          });
+          return { kind: 'created', report: nextReport };
+        } catch (error) {
+          if (!isTransactionCanceledError(error)) {
+            throw error;
+          }
+          const currentTask = await requireAssignedTask(org, farm, taskId, userId);
+          const replayedAfterCancel = await readIdempotencyReplay(
+            idempPk,
+            idempSk,
+            command.payloadFingerprint,
+            org,
+            farm,
+            taskId,
+          );
+          if (replayedAfterCancel) {
+            return { kind: 'replayed', report: replayedAfterCancel };
+          }
+          if (currentTask.status === 'done' || currentTask.status === 'cancelled') {
+            throw errors.businessRule(
+              'Impossible de soumettre un compte rendu sur une tâche déjà terminée ou annulée.',
+            );
+          }
+          const afterReportItem = await options.client.getItem({
+            TableName: tasksTableName,
+            Key: { pk: taskPk, sk: reportSk },
+            ConsistentRead: true,
+          });
+          const afterReport = afterReportItem.Item
+            ? parseStoredReport(afterReportItem.Item, org, farm, taskId)
+            : null;
+          if (
+            !afterReport ||
+            afterReport.validationStatus !== 'rejected' ||
+            afterReport.revision !== command.previousRevision ||
+            currentTask.status !== 'in_progress'
+          ) {
+            const replayedAfterReport = await readIdempotencyReplay(
+              idempPk,
+              idempSk,
+              command.payloadFingerprint,
+              org,
+              farm,
+              taskId,
+            );
+            if (replayedAfterReport) {
+              return { kind: 'replayed', report: replayedAfterReport };
+            }
+            throw errors.conflict('La révision ciblée est obsolète. Rechargez le compte rendu.');
+          }
+          throw error;
+        }
+      }
+
+      if (task.status === 'submitted') {
+        throw errors.conflict('Un compte rendu a déjà été soumis pour cette tâche.');
+      }
 
       try {
         await options.client.transactWriteItems({
@@ -531,6 +691,11 @@ export function createDynamoDbTaskReportsRepository(
       const task = parseStoredTask(taskItem.Item, org, farm, taskId);
       const report = parseStoredReport(reportItem.Item, org, farm, taskId);
 
+      if (report.revision !== command.expectedRevision) {
+        throw errors.conflict(
+          'Ce compte rendu a été mis à jour vers une nouvelle révision. Rechargez-le avant de décider.',
+        );
+      }
       if (report.validationStatus !== 'submitted' || task.status !== 'submitted') {
         throw errors.conflict('Une décision a déjà été enregistrée sur ce compte rendu.');
       }
@@ -555,9 +720,14 @@ export function createDynamoDbTaskReportsRepository(
               ...report.photos.map((_, idx) => `photos[${idx}].#status = :ready`),
             ]
           : [];
+      const expectedRevisionClause =
+        command.expectedRevision === 1
+          ? '(attribute_not_exists(revision) OR revision = :expectedRevision)'
+          : 'revision = :expectedRevision';
       const reportCondition = [
         'attribute_exists(pk)',
         'validationStatus = :submitted',
+        expectedRevisionClause,
         ...photoReadyClauses,
       ].join(' AND ');
 
@@ -569,6 +739,7 @@ export function createDynamoDbTaskReportsRepository(
         ':reviewedAt': command.reviewedAt,
         ':reviewNote': command.reviewNote,
         ':submitted': 'submitted',
+        ':expectedRevision': command.expectedRevision,
         ...(command.decision === 'validated'
           ? {
               ':photoCount': report.photos.length,
@@ -632,6 +803,11 @@ export function createDynamoDbTaskReportsRepository(
         }
         const currentTask = parseStoredTask(afterTaskItem.Item, org, farm, taskId);
         const currentReport = parseStoredReport(afterReportItem.Item, org, farm, taskId);
+        if (currentReport.revision !== command.expectedRevision) {
+          throw errors.conflict(
+            'Ce compte rendu a été mis à jour vers une nouvelle révision. Rechargez-le avant de décider.',
+          );
+        }
         if (currentReport.validationStatus !== 'submitted' || currentTask.status !== 'submitted') {
           throw errors.conflict('Une décision a déjà été enregistrée sur ce compte rendu.');
         }

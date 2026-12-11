@@ -228,142 +228,228 @@ void main() {
     expect(find.textContaining('Quantité et photo vérifiées.'), findsOneWidget);
   });
 
-  testWidgets('UI localApi : demande de correction exige un motif et le dialogue se ferme au changement de profil', (
-    tester,
-  ) async {
-    var taskStatus = 'submitted';
-    Map<String, dynamic> report = {
-      'id': demoId('9802'),
-      'organizationId': _orgA,
-      'farmId': _farmHt,
-      'taskId': _taskHtId,
-      'authorUserId': employeeHt,
-      'comment': 'Nettoyage partiel.',
-      'quantityNote': null,
-      'photos': const <Object>[],
-      'validationStatus': 'submitted',
-      'submittedAt': fixedNow.toUtc().toIso8601String(),
-      'reviewedByUserId': null,
-      'reviewedAt': null,
-      'reviewNote': null,
-    };
-    var reviewCalls = 0;
+  testWidgets(
+    'UI localApi : rejet motivé -> correction & renvoi révision 2 -> historique immuable -> validation ciblée, sans fuite au changement de profil',
+    (tester) async {
+      var taskStatus = 'submitted';
+      Map<String, dynamic> report = {
+        'id': demoId('9802'),
+        'revision': 1,
+        'organizationId': _orgA,
+        'farmId': _farmHt,
+        'taskId': _taskHtId,
+        'authorUserId': employeeHt,
+        'comment': 'Nettoyage partiel.',
+        'quantityNote': null,
+        'photos': const <Object>[],
+        'validationStatus': 'submitted',
+        'submittedAt': fixedNow.toUtc().toIso8601String(),
+        'reviewedByUserId': null,
+        'reviewedAt': null,
+        'reviewNote': null,
+        'previousRevisions': const <Object>[],
+      };
+      var reviewCalls = 0;
+      var resubmitCalls = 0;
+      int? lastSubmittedPreviousRevision;
+      int? lastReviewedRevision;
 
-    final apiDio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000'))
-      ..httpClientAdapter = _MemoryReviewAdapter((options) {
-        final path = options.uri.path;
-        final userId = options.headers[localUserHeader] as String? ?? managerHtCe;
-        if (path == '/v1/health') return _jsonBody(200, {'status': 'ok'});
-        if (path.endsWith('/reports') && options.method == 'GET') {
-          return _jsonBody(200, {
-            'items': [report],
-          });
-        }
-        if (path.endsWith('/reports/review') && options.method == 'POST') {
-          reviewCalls += 1;
-          final payload = options.data as Map<String, dynamic>;
-          report = {
-            ...report,
-            'validationStatus': payload['decision'],
-            'reviewedByUserId': userId,
-            'reviewedAt': fixedNow.add(const Duration(minutes: 5)).toUtc().toIso8601String(),
-            'reviewNote': payload['reviewNote'],
-          };
-          taskStatus = 'in_progress';
-          return _jsonBody(200, report);
-        }
-        final local = LocalBackend(testFixtures, userId: userId, now: fixedNow);
-        final data = local.get(path, query: options.uri.queryParameters);
-        if (path.endsWith('/tasks') && data['items'] is List) {
-          for (final item in (data['items'] as List).whereType<Map<String, dynamic>>()) {
-            if (item['id'] == _taskHtId) item['status'] = taskStatus;
+      final apiDio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:3000'))
+        ..httpClientAdapter = _MemoryReviewAdapter((options) {
+          final path = options.uri.path;
+          final userId = options.headers[localUserHeader] as String? ?? managerHtCe;
+          if (path == '/v1/health') return _jsonBody(200, {'status': 'ok'});
+          if (path.endsWith('/reports') && options.method == 'GET') {
+            return _jsonBody(200, {
+              'items': [report],
+            });
           }
-        }
-        return _jsonBody(200, data);
-      });
+          if (path.endsWith('/reports') && options.method == 'POST') {
+            resubmitCalls += 1;
+            final payload = options.data as Map<String, dynamic>;
+            lastSubmittedPreviousRevision = payload['previousRevision'] as int?;
+            final archived = {
+              'id': report['id'],
+              'revision': report['revision'],
+              'authorUserId': report['authorUserId'],
+              'comment': report['comment'],
+              'quantityNote': report['quantityNote'],
+              'photos': report['photos'],
+              'validationStatus': 'rejected',
+              'submittedAt': report['submittedAt'],
+              'reviewedByUserId': report['reviewedByUserId'],
+              'reviewedAt': report['reviewedAt'],
+              'reviewNote': report['reviewNote'],
+            };
+            report = {
+              'id': demoId('9803'),
+              'revision': (report['revision'] as int) + 1,
+              'organizationId': _orgA,
+              'farmId': _farmHt,
+              'taskId': _taskHtId,
+              'authorUserId': userId,
+              'comment': payload['comment'],
+              'quantityNote': payload['quantityNote'],
+              'photos': const <Object>[],
+              'validationStatus': 'submitted',
+              'submittedAt': fixedNow.add(const Duration(minutes: 10)).toUtc().toIso8601String(),
+              'reviewedByUserId': null,
+              'reviewedAt': null,
+              'reviewNote': null,
+              'previousRevisions': [archived],
+            };
+            taskStatus = 'submitted';
+            return _jsonBody(201, report);
+          }
+          if (path.endsWith('/reports/review') && options.method == 'POST') {
+            reviewCalls += 1;
+            final payload = options.data as Map<String, dynamic>;
+            lastReviewedRevision = payload['revision'] as int?;
+            final decision = payload['decision'] as String;
+            report = {
+              ...report,
+              'validationStatus': decision,
+              'reviewedByUserId': userId,
+              'reviewedAt': fixedNow.add(Duration(minutes: 5 * reviewCalls)).toUtc().toIso8601String(),
+              'reviewNote': payload['reviewNote'],
+            };
+            taskStatus = decision == 'validated' ? 'done' : 'in_progress';
+            return _jsonBody(200, report);
+          }
+          final local = LocalBackend(testFixtures, userId: userId, now: fixedNow);
+          final data = local.get(path, query: options.uri.queryParameters);
+          if (path.endsWith('/tasks') && data['items'] is List) {
+            for (final item in (data['items'] as List).whereType<Map<String, dynamic>>()) {
+              if (item['id'] == _taskHtId) item['status'] = taskStatus;
+            }
+          }
+          return _jsonBody(200, data);
+        });
 
-    final db = LocalDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+      final db = LocalDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
 
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        retry: (retryCount, error) => null,
-        overrides: [
-          appConfigProvider.overrideWithValue(
-            AppConfig.resolve(rawMode: 'local-api', rawApiBaseUrl: 'http://127.0.0.1:3000', isRelease: false),
-          ),
-          apiClientProvider.overrideWith((ref) {
-            apiDio.options.headers[localUserHeader] = ref.watch(demoUserProvider);
-            return ApiClient(apiDio);
-          }),
-          localLatencyProvider.overrideWithValue(Duration.zero),
-          fixtureDataProvider.overrideWith((ref) async => testFixtures),
-          localDatabaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(() => fixedNow),
-        ],
-        child: const MaterialApp(home: TasksScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (retryCount, error) => null,
+          overrides: [
+            appConfigProvider.overrideWithValue(
+              AppConfig.resolve(rawMode: 'local-api', rawApiBaseUrl: 'http://127.0.0.1:3000', isRelease: false),
+            ),
+            apiClientProvider.overrideWith((ref) {
+              apiDio.options.headers[localUserHeader] = ref.watch(demoUserProvider);
+              return ApiClient(apiDio);
+            }),
+            localLatencyProvider.overrideWithValue(Duration.zero),
+            fixtureDataProvider.overrideWith((ref) async => testFixtures),
+            localDatabaseProvider.overrideWithValue(db),
+            clockProvider.overrideWithValue(() => fixedNow),
+          ],
+          child: const MaterialApp(home: TasksScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    final container = ProviderScope.containerOf(tester.element(find.byType(TasksScreen)));
-    container.read(demoUserProvider.notifier).select(managerHtCe);
-    container.read(farmSelectionProvider.notifier).select(_farmHt);
-    await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(find.byType(TasksScreen)));
+      container.read(demoUserProvider.notifier).select(managerHtCe);
+      container.read(farmSelectionProvider.notifier).select(_farmHt);
+      await tester.pumpAndSettle();
 
-    final reviewBtn = find.byKey(Key('task-report-review-open-$_taskHtId'));
-    await tester.ensureVisible(reviewBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(reviewBtn);
-    await tester.pumpAndSettle();
+      final reviewBtn = find.byKey(Key('task-report-review-open-$_taskHtId'));
+      await tester.ensureVisible(reviewBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(reviewBtn);
+      await tester.pumpAndSettle();
 
-    // Sans motif -> erreur de validation locale, aucun appel serveur.
-    await tester.tap(find.byKey(const Key('task-report-review-reject')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('task-report-review-error')), findsOneWidget);
-    expect(reviewCalls, 0);
+      // Sans motif -> erreur de validation locale, aucun appel serveur.
+      await tester.tap(find.byKey(const Key('task-report-review-reject')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('task-report-review-error')), findsOneWidget);
+      expect(reviewCalls, 0);
 
-    // Avec motif -> demande de correction enregistrée, sans prétendre livrer la resoumission.
-    await tester.enterText(
-      find.byKey(const Key('task-report-review-note-field')),
-      'Préciser le bâtiment nettoyé et le nombre de sacs.',
-    );
-    await tester.tap(find.byKey(const Key('task-report-review-reject')));
-    await tester.pumpAndSettle();
+      // Avec motif -> demande de correction enregistrée, sans prétendre livrer la resoumission.
+      await tester.enterText(
+        find.byKey(const Key('task-report-review-note-field')),
+        'Préciser le bâtiment nettoyé et le nombre de sacs.',
+      );
+      await tester.tap(find.byKey(const Key('task-report-review-reject')));
+      await tester.pumpAndSettle();
 
-    expect(reviewCalls, 1);
-    expect(find.textContaining('Décision enregistrée : Correction demandée'), findsOneWidget);
-    expect(find.textContaining('La resoumission après correction fera l’objet d’un lot dédié.'), findsOneWidget);
+      expect(reviewCalls, 1);
+      expect(lastReviewedRevision, 1);
+      expect(find.textContaining('Décision enregistrée : Correction demandée'), findsOneWidget);
+      expect(find.textContaining('peut corriger et renvoyer une nouvelle révision'), findsOneWidget);
 
-    // Changement de profil vers un employé pendant que le dialogue est ouvert -> fermeture immédiate.
-    container.read(demoUserProvider.notifier).select(employeeHt);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('task-report-review-dialog')), findsNothing);
+      // Changement de profil vers un employé pendant que le dialogue est ouvert -> fermeture immédiate.
+      container.read(demoUserProvider.notifier).select(employeeHt);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('task-report-review-dialog')), findsNothing);
 
-    // L'employé assigné ouvre son espace sur la tâche repassée « En cours » :
-    // il voit le motif du retour, l'information honnête qu'aucun renvoi n'est encore possible,
-    // et aucun bouton d'envoi qui provoquerait un 409.
-    final employeeOpenBtn = find.byKey(Key('task-report-open-$_taskHtId'));
-    await tester.ensureVisible(employeeOpenBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(employeeOpenBtn);
-    await tester.pumpAndSettle();
+      // L'employé assigné ouvre son espace sur la tâche repassée « En cours » :
+      // il voit le motif du retour et peut corriger et renvoyer la révision 2.
+      final employeeOpenBtn = find.byKey(Key('task-report-open-$_taskHtId'));
+      await tester.ensureVisible(employeeOpenBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(employeeOpenBtn);
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('task-report-assignee-correction-notice')), findsOneWidget);
-    expect(find.textContaining('Préciser le bâtiment nettoyé et le nombre de sacs.'), findsOneWidget);
-    expect(find.textContaining('ne peut pas encore être renvoyée'), findsOneWidget);
-    expect(find.byKey(const Key('task-report-queue-sync')), findsNothing);
-    expect(find.byKey(const Key('task-report-save')), findsNothing);
-    expect(find.byKey(const Key('task-report-delete')), findsNothing);
+      expect(find.byKey(const Key('task-report-assignee-correction-notice')), findsOneWidget);
+      expect(find.textContaining('Préciser le bâtiment nettoyé et le nombre de sacs.'), findsOneWidget);
+      expect(find.textContaining('Renvoyer la révision 2'), findsOneWidget);
+      expect(find.byKey(const Key('task-report-queue-sync')), findsOneWidget);
 
-    // Changement de périmètre vers un autre employé : fermeture immédiate et aucune fuite de motif dans l'UI.
-    container.read(demoUserProvider.notifier).select(employeeCe);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('task-report-draft-dialog')), findsNothing);
-    expect(find.textContaining('Préciser le bâtiment nettoyé et le nombre de sacs.'), findsNothing);
-  });
+      // Changement de périmètre vers un autre employé : fermeture immédiate et aucune fuite de motif dans l'UI.
+      container.read(demoUserProvider.notifier).select(employeeCe);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('task-report-draft-dialog')), findsNothing);
+      expect(find.textContaining('Préciser le bâtiment nettoyé et le nombre de sacs.'), findsNothing);
+
+      // Retour sur l'employé assigné : saisie de la correction et renvoi de la révision 2.
+      container.read(demoUserProvider.notifier).select(employeeHt);
+      container.read(farmSelectionProvider.notifier).select(_farmHt);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(employeeOpenBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(employeeOpenBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('task-report-comment-field')),
+        'Bâtiment B nettoyé intégralement, 4 sacs évacués.',
+      );
+      await tester.tap(find.byKey(const Key('task-report-queue-sync')));
+      await tester.pumpAndSettle();
+
+      expect(resubmitCalls, 1);
+      expect(lastSubmittedPreviousRevision, 1);
+
+      // Retour sur le responsable : la révision 2 et l'historique immuable de la révision 1 sont visibles,
+      // et la validation cible explicitement la révision 2.
+      container.read(demoUserProvider.notifier).select(managerHtCe);
+      container.read(farmSelectionProvider.notifier).select(_farmHt);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(reviewBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(reviewBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('task-report-review-revision')), findsOneWidget);
+      expect(find.text('Révision 2'), findsOneWidget);
+      expect(find.byKey(const Key('task-report-review-history')), findsOneWidget);
+      expect(find.byKey(const Key('task-report-review-history-rev-1')), findsOneWidget);
+      expect(find.textContaining('Préciser le bâtiment nettoyé et le nombre de sacs.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('task-report-review-note-field')), 'Correction vérifiée.');
+      await tester.tap(find.byKey(const Key('task-report-review-validate')));
+      await tester.pumpAndSettle();
+
+      expect(reviewCalls, 2);
+      expect(lastReviewedRevision, 2);
+      expect(find.textContaining('Décision enregistrée : Validé'), findsOneWidget);
+    },
+  );
 }
