@@ -56,23 +56,32 @@ class TaskItem {
     this.estimatedMinutes,
     this.instructions,
     this.notes,
+    this.openBlockingIssuesCount = 0,
+    this.hasBlockingIssue = false,
   });
 
-  factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
-    id: json['id'] as String,
-    organizationId: json['organizationId'] as String,
-    farmId: json['farmId'] as String,
-    activity: _activityFromJson(json),
-    title: json['title'] as String,
-    assigneeUserId: json['assigneeUserId'] as String,
-    localDate: json['localDate'] as String,
-    priority: TaskPriority.fromJson(json['priority'] as String),
-    status: TaskStatus.fromJson(json['status'] as String),
-    scheduledTime: parseScheduledTime(json['scheduledTime']),
-    estimatedMinutes: parseEstimatedMinutes(json['estimatedMinutes']),
-    instructions: parseInstructions(json['instructions']),
-    notes: parseNotes(json['notes']),
-  );
+  factory TaskItem.fromJson(Map<String, dynamic> json) {
+    final rawBlockingCount = json['openBlockingIssuesCount'];
+    final blockingCount = rawBlockingCount is int && rawBlockingCount > 0 ? rawBlockingCount : 0;
+    final hasBlocking = json['hasBlockingIssue'] == true || blockingCount > 0;
+    return TaskItem(
+      id: json['id'] as String,
+      organizationId: json['organizationId'] as String,
+      farmId: json['farmId'] as String,
+      activity: _activityFromJson(json),
+      title: json['title'] as String,
+      assigneeUserId: json['assigneeUserId'] as String,
+      localDate: json['localDate'] as String,
+      priority: TaskPriority.fromJson(json['priority'] as String),
+      status: TaskStatus.fromJson(json['status'] as String),
+      scheduledTime: parseScheduledTime(json['scheduledTime']),
+      estimatedMinutes: parseEstimatedMinutes(json['estimatedMinutes']),
+      instructions: parseInstructions(json['instructions']),
+      notes: parseNotes(json['notes']),
+      openBlockingIssuesCount: blockingCount,
+      hasBlockingIssue: hasBlocking,
+    );
+  }
 
   /// Le contrat exige la clé `activity` mais autorise `null` (tâche sans activité).
   /// Clé absente : [FormatException] ; `null` : pas d'activité (jamais inventée) ;
@@ -115,6 +124,12 @@ class TaskItem {
   /// blanc, non textuel ou de plus de [taskNotesMaxLength] caractères (ignoré, jamais tronqué ni inventé).
   /// Uniquement destiné au détail d'une tâche sélectionnée.
   final String? notes;
+
+  /// Nombre de signalements bloquants encore ouverts sur la tâche (visible selon le rôle autorisé).
+  final int openBlockingIssuesCount;
+
+  /// Vrai lorsqu'au moins un signalement bloquant est encore ouvert sur la tâche.
+  final bool hasBlockingIssue;
 
   /// Vrai si la tâche a des consignes et/ou des consignes complémentaires à afficher dans son détail.
   bool get hasInstructionDetails => instructions != null || notes != null;

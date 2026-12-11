@@ -15,6 +15,7 @@ import { systemRoutes } from './modules/system/routes.js';
 import { unavailableAttachmentStorage, type AttachmentStorage } from './modules/tasks/attachment-storage.js';
 import { tasksRoutes } from './modules/tasks/routes.js';
 import type { TasksRepository } from './modules/tasks/model.js';
+import type { TaskIssuesRepository } from './modules/tasks/issue-model.js';
 import type { TaskReportsRepository } from './modules/tasks/report-model.js';
 import type { WeatherRulesRepository } from './modules/weather/model.js';
 import type { WeatherProvider } from './modules/weather/provider.js';
@@ -35,6 +36,7 @@ export interface Repositories {
   readonly livestock: LivestockRepository;
   readonly tasks: TasksRepository;
   readonly taskReports: TaskReportsRepository;
+  readonly taskIssues?: TaskIssuesRepository | undefined;
   readonly notifications: NotificationsRepository;
   readonly weatherRules: WeatherRulesRepository;
   readonly acquisitions: AcquisitionsRepository;
@@ -64,6 +66,7 @@ export function createApp(deps: AppDependencies): App {
     livestock,
     tasks,
     taskReports,
+    taskIssues,
     notifications,
     weatherRules,
     acquisitions,
@@ -82,6 +85,7 @@ export function createApp(deps: AppDependencies): App {
       taskReports,
       now,
       deps.attachments ?? unavailableAttachmentStorage,
+      taskIssues,
     ),
     ...weatherRoutes({ organizations, farms, tasks, rules: weatherRules, provider: deps.weather, now }),
     ...acquisitionRoutes({ organizations, farms, acquisitions, ledger, now }),
