@@ -252,6 +252,126 @@ paths:
           $ref: '#/components/responses/InternalError'
         '501':
           $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/plots/{plotId}/cycles:
+    get:
+      operationId: listPlotCycles
+      summary: Historique des cycles culturaux d'une parcelle
+      tags: [crops]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/PlotId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page de cycles culturaux (actif en premier, puis historique).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropCyclePage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+    post:
+      operationId: openPlotCycle
+      summary: Ouvrir un cycle cultural actif sur une parcelle (API locale)
+      tags: [crops]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/PlotId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenCropCycleRequest'
+      responses:
+        '200':
+          description: Rejeu idempotent d'un cycle déjà ouvert.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropCycle'
+        '201':
+          description: Cycle cultural ouvert.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropCycle'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+  /v1/organizations/{organizationId}/farms/{farmId}/plots/{plotId}/cycles/{cycleId}/close:
+    post:
+      operationId: closePlotCycle
+      summary: Clôturer un cycle cultural actif d'une parcelle (API locale)
+      tags: [crops]
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/FarmId'
+        - $ref: '#/components/parameters/PlotId'
+        - $ref: '#/components/parameters/CycleId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloseCropCycleRequest'
+      responses:
+        '200':
+          description: Cycle cultural clôturé (ou rejeu idempotent).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CropCycle'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
   /v1/organizations/{organizationId}/farms/{farmId}/animal-batches:
     get:
       operationId: listAnimalBatches
@@ -993,6 +1113,18 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Uuid'
+    PlotId:
+      name: plotId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    CycleId:
+      name: cycleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1457,6 +1589,85 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+    CropCycle:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          organizationId,
+          farmId,
+          plotId,
+          species,
+          variety,
+          plannedStartDate,
+          actualStartDate,
+          plannedEndDate,
+          actualEndDate,
+          status,
+        ]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        organizationId:
+          $ref: '#/components/schemas/Uuid'
+        farmId:
+          $ref: '#/components/schemas/Uuid'
+        plotId:
+          $ref: '#/components/schemas/Uuid'
+        species:
+          type: string
+          minLength: 1
+          maxLength: 120
+        variety:
+          type: string
+          maxLength: 120
+        plannedStartDate:
+          $ref: '#/components/schemas/LocalDate'
+        actualStartDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        plannedEndDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        actualEndDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        status:
+          type: string
+          enum: [planned, active, closed]
+    OpenCropCycleRequest:
+      type: object
+      additionalProperties: false
+      required: [species, plannedStartDate]
+      properties:
+        species:
+          type: string
+          minLength: 1
+          maxLength: 120
+        variety:
+          type: string
+          maxLength: 120
+        plannedStartDate:
+          $ref: '#/components/schemas/LocalDate'
+        actualStartDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        plannedEndDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+    CloseCropCycleRequest:
+      type: object
+      additionalProperties: false
+      required: [actualEndDate]
+      properties:
+        actualEndDate:
+          $ref: '#/components/schemas/LocalDate'
     AnimalBatch:
       type: object
       additionalProperties: false
@@ -2694,6 +2905,17 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Plot'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+    CropCyclePage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CropCycle'
         nextCursor:
           $ref: '#/components/schemas/NextCursor'
     AnimalBatchPage:

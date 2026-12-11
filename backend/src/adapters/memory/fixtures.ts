@@ -12,7 +12,7 @@ import {
   LandAcquisitionSchema,
   StepTemplateSchema,
 } from '../../modules/acquisitions/model.js';
-import { CropCycleSchema, PlotSchema } from '../../modules/crops/model.js';
+import { type CropCycle, CropCycleSchema, type Plot, PlotSchema } from '../../modules/crops/model.js';
 import { FarmAssignmentSchema, FarmSchema, LandSchema } from '../../modules/farms/model.js';
 import {
   AdvanceReimbursementSchema,
@@ -215,6 +215,46 @@ const inFarm = (organizationId: string, farmId: string) => (e: { organizationId:
 /** Adaptateurs mémoire (données fictives), réservés au mode local. */
 export function createFixtureRepositories(data: FixtureData): Repositories {
   const tasks = data.tasks.map((task) => ({ ...task }));
+  const plotsList: Plot[] = data.plots.map((plot) => ({ ...plot }));
+  const cropCyclesList: CropCycle[] = data.cropCycles.map((cycle) => ({
+    ...cycle,
+    actualEndDate: cycle.actualEndDate ?? null,
+  }));
+  const plotLocks = new Map<string, Promise<void>>();
+  const openCycleIdempotency = new Map<string, { fingerprint: string; cycleId: string }>();
+  const closeCycleIdempotency = new Map<string, { actualEndDate: string; cycleId: string }>();
+
+  async function withPlotLock<T>(plotKey: string, action: () => Promise<T>): Promise<T> {
+    const previous = plotLocks.get(plotKey) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    plotLocks.set(plotKey, tail);
+    await previous;
+    try {
+      return await action();
+    } finally {
+      release();
+      if (plotLocks.get(plotKey) === tail) {
+        plotLocks.delete(plotKey);
+      }
+    }
+  }
+
+  const compareCycles = (a: CropCycle, b: CropCycle): number => {
+    if (a.status === 'active' && b.status !== 'active') return -1;
+    if (b.status === 'active' && a.status !== 'active') return 1;
+    const aStart = a.actualStartDate ?? a.plannedStartDate;
+    const bStart = b.actualStartDate ?? b.plannedStartDate;
+    return (
+      bStart.localeCompare(aStart) ||
+      b.plannedStartDate.localeCompare(a.plannedStartDate) ||
+      a.id.localeCompare(b.id)
+    );
+  };
+
   const taskReports = createMemoryTaskReportsRepository(tasks);
   const taskIssues = createMemoryTaskIssuesRepository();
   const notificationsList: Notification[] = data.notifications.map((n) => ({ ...n }));
@@ -267,7 +307,151 @@ export function createFixtureRepositories(data: FixtureData): Repositories {
     },
     crops: {
       async listPlots(organizationId, farmId) {
-        return data.plots.filter(inFarm(organizationId, farmId)).sort(byNameThenId);
+        return plotsList
+          .filter(inFarm(organizationId, farmId))
+          .map((p) => ({ ...p }))
+          .sort(byNameThenId);
+      },
+      async listPlotCycles(organizationId, farmId, plotId) {
+        return cropCyclesList
+          .filter((c) => c.organizationId === organizationId && c.farmId === farmId && c.plotId === plotId)
+          .map((c) => ({ ...c }))
+          .sort(compareCycles);
+      },
+      async openPlotCycle(input) {
+        const plotKey = `${input.organizationId}#${input.farmId}#${input.plotId}`;
+        return withPlotLock(plotKey, async () => {
+          const plotIndex = plotsList.findIndex(
+            (p) =>
+              p.id === input.plotId && p.organizationId === input.organizationId && p.farmId === input.farmId,
+          );
+          const plot = plotIndex >= 0 ? plotsList[plotIndex] : undefined;
+          if (!plot) throw errors.notFound();
+
+          const idemKey = `${plotKey}#${input.actorUserId}#${input.idempotencyKey}`;
+          const fingerprint = JSON.stringify({
+            species: input.species,
+            variety: input.variety,
+            plannedStartDate: input.plannedStartDate,
+            actualStartDate: input.actualStartDate,
+            plannedEndDate: input.plannedEndDate,
+          });
+          const previous = openCycleIdempotency.get(idemKey);
+          if (previous) {
+            if (previous.fingerprint !== fingerprint) {
+              throw errors.conflict('Clé d’idempotence déjà utilisée avec des données différentes.');
+            }
+            const existing = cropCyclesList.find((c) => c.id === previous.cycleId);
+            if (existing) {
+              return { cycle: { ...existing }, created: false };
+            }
+          }
+
+          if (plot.status !== 'active') {
+            throw errors.conflict('Impossible d’ouvrir un cycle sur une parcelle archivée.');
+          }
+          const plotCycles = cropCyclesList.filter(
+            (c) =>
+              c.organizationId === input.organizationId &&
+              c.farmId === input.farmId &&
+              c.plotId === input.plotId,
+          );
+          const alreadyActive = plotCycles.some((c) => c.status === 'active');
+          if (plot.activeCycleId !== null || alreadyActive) {
+            throw errors.conflict('Cette parcelle possède déjà un cycle cultural actif.');
+          }
+
+          // Chronologie : le démarrage réel d'un nouveau cycle ne peut pas précéder la dernière
+          // clôture réelle connue sur la parcelle. Le même jour (>=) est autorisé.
+          // Les cycles clôturés historiques sans date de clôture connue (actualEndDate === null)
+          // ne bloquent pas l'ouverture.
+          const latestKnownActualEndDate = plotCycles
+            .filter((c) => c.status === 'closed' && c.actualEndDate !== null)
+            .map((c) => c.actualEndDate as string)
+            .sort()
+            .at(-1);
+          if (
+            input.actualStartDate !== null &&
+            latestKnownActualEndDate !== undefined &&
+            input.actualStartDate < latestKnownActualEndDate
+          ) {
+            throw errors.validation({
+              actualStartDate: [
+                `La date de début réel doit être postérieure ou égale à la dernière clôture réelle (${latestKnownActualEndDate}).`,
+              ],
+            });
+          }
+
+          const cycle: CropCycle = {
+            id: randomUUID(),
+            organizationId: input.organizationId,
+            farmId: input.farmId,
+            plotId: input.plotId,
+            species: input.species,
+            variety: input.variety,
+            plannedStartDate: input.plannedStartDate,
+            actualStartDate: input.actualStartDate,
+            plannedEndDate: input.plannedEndDate,
+            actualEndDate: null,
+            status: 'active',
+          };
+          cropCyclesList.push(cycle);
+          plotsList[plotIndex] = { ...plot, activeCycleId: cycle.id };
+          openCycleIdempotency.set(idemKey, { fingerprint, cycleId: cycle.id });
+          return { cycle: { ...cycle }, created: true };
+        });
+      },
+      async closePlotCycle(input) {
+        const plotKey = `${input.organizationId}#${input.farmId}#${input.plotId}`;
+        return withPlotLock(plotKey, async () => {
+          const plotIndex = plotsList.findIndex(
+            (p) =>
+              p.id === input.plotId && p.organizationId === input.organizationId && p.farmId === input.farmId,
+          );
+          const plot = plotIndex >= 0 ? plotsList[plotIndex] : undefined;
+          if (!plot) throw errors.notFound();
+
+          const cycleIndex = cropCyclesList.findIndex(
+            (c) =>
+              c.id === input.cycleId &&
+              c.organizationId === input.organizationId &&
+              c.farmId === input.farmId &&
+              c.plotId === input.plotId,
+          );
+          const cycle = cycleIndex >= 0 ? cropCyclesList[cycleIndex] : undefined;
+          if (!cycle) throw errors.notFound();
+
+          const idemKey = `${plotKey}#${input.cycleId}#${input.actorUserId}#${input.idempotencyKey}`;
+          const previous = closeCycleIdempotency.get(idemKey);
+          if (previous) {
+            if (previous.actualEndDate !== input.actualEndDate) {
+              throw errors.conflict('Clé d’idempotence déjà utilisée avec une autre date de clôture.');
+            }
+            return { ...cycle };
+          }
+
+          if (cycle.status !== 'active') {
+            throw errors.conflict('Seul un cycle cultural actif peut être clôturé.');
+          }
+          const startRef = cycle.actualStartDate ?? cycle.plannedStartDate;
+          if (input.actualEndDate < startRef) {
+            throw errors.validation({
+              actualEndDate: [`La date de clôture doit être postérieure ou égale à ${startRef}.`],
+            });
+          }
+
+          const updated: CropCycle = {
+            ...cycle,
+            status: 'closed',
+            actualEndDate: input.actualEndDate,
+          };
+          cropCyclesList[cycleIndex] = updated;
+          if (plot.activeCycleId === cycle.id) {
+            plotsList[plotIndex] = { ...plot, activeCycleId: null };
+          }
+          closeCycleIdempotency.set(idemKey, { actualEndDate: input.actualEndDate, cycleId: cycle.id });
+          return { ...updated };
+        });
       },
     },
     livestock: {

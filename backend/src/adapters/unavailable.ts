@@ -20,7 +20,12 @@ export const unavailableRepositories: Repositories = {
     listMembers: async () => unavailable(),
     listLands: async () => unavailable(),
   },
-  crops: { listPlots: async () => unavailable() },
+  crops: {
+    listPlots: async () => unavailable(),
+    listPlotCycles: async () => unavailable(),
+    openPlotCycle: async () => unavailable(),
+    closePlotCycle: async () => unavailable(),
+  },
   livestock: { listBatches: async () => unavailable() },
   tasks: { listTasks: async () => unavailable() },
   taskReports: {

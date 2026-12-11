@@ -44,6 +44,7 @@ class LocalBackend {
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)', (p, _) => _farmAccess(p[0], p[1]).toJson()),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/lands', (p, _) => _lands(p[0], p[1])),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/members', (p, _) => _members(p[0], p[1])),
+    _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/plots/([^/]+)/cycles', (p, _) => _plotCycles(p[0], p[1], p[2])),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/plots', (p, _) => _farmList('plots', p[0], p[1])),
     _Route(r'/v1/organizations/([^/]+)/farms/([^/]+)/animal-batches', (p, _) => _farmList('animalBatches', p[0], p[1])),
     _Route(
@@ -189,6 +190,24 @@ class LocalBackend {
           };
         }(),
     ]);
+  }
+
+  Json _plotCycles(String organizationId, String farmId, String plotId) {
+    _farmAccess(organizationId, farmId);
+    final plotExists = _inFarm('plots', organizationId, farmId).any((p) => p['id'] == plotId);
+    if (!plotExists) throw const NotFoundFailure();
+    final cycles =
+        [
+          for (final c in _inFarm('cropCycles', organizationId, farmId))
+            if (c['plotId'] == plotId) {...c, 'actualEndDate': c['actualEndDate']},
+        ]..sort((a, b) {
+          if (a['status'] == 'active' && b['status'] != 'active') return -1;
+          if (b['status'] == 'active' && a['status'] != 'active') return 1;
+          final aStart = (a['actualStartDate'] ?? a['plannedStartDate']) as String;
+          final bStart = (b['actualStartDate'] ?? b['plannedStartDate']) as String;
+          return bStart.compareTo(aStart);
+        });
+    return _page(cycles);
   }
 
   Json _members(String organizationId, String farmId) {
