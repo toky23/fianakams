@@ -62,7 +62,7 @@ Future<Uint8List> _webFetchGetBinary({
     throw const NetworkFailure();
   }
   final abortController = web.AbortController();
-  cancelToken?.onCancel(abortController.abort);
+  cancelToken?.onCancel(() => abortController.abort());
 
   final init = buildWebBinaryGetRequestInit(signal: abortController.signal);
   final web.Response response;
