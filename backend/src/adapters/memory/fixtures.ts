@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Repositories } from '../../app.js';
@@ -19,7 +20,8 @@ import {
   SettlementSchema,
 } from '../../modules/finance/ledger.js';
 import { AnimalBatchSchema } from '../../modules/livestock/model.js';
-import { NotificationSchema } from '../../modules/notifications/model.js';
+import { NotificationSchema, type Notification } from '../../modules/notifications/model.js';
+import { errors } from '../../shared/errors.js';
 import { MembershipSchema, OrganizationSchema } from '../../modules/organization/model.js';
 import { TaskSchema } from '../../modules/tasks/model.js';
 import { createMemoryTaskIssuesRepository } from './task-issues.js';
@@ -215,10 +217,15 @@ export function createFixtureRepositories(data: FixtureData): Repositories {
   const tasks = data.tasks.map((task) => ({ ...task }));
   const taskReports = createMemoryTaskReportsRepository(tasks);
   const taskIssues = createMemoryTaskIssuesRepository();
+  const notificationsList: Notification[] = data.notifications.map((n) => ({ ...n }));
+  const alertKeys = new Set<string>();
   return {
     organizations: {
       async listActiveMembershipsForUser(userId) {
         return data.memberships.filter((m) => m.userId === userId && m.status === 'active');
+      },
+      async listActiveMembershipsForOrganization(organizationId) {
+        return data.memberships.filter((m) => m.organizationId === organizationId && m.status === 'active');
       },
       async findActiveMembership(organizationId, userId) {
         return (
@@ -279,9 +286,56 @@ export function createFixtureRepositories(data: FixtureData): Repositories {
     taskIssues,
     notifications: {
       async listForRecipient(organizationId, recipientUserId) {
-        return data.notifications
+        return notificationsList
           .filter((n) => n.organizationId === organizationId && n.recipientUserId === recipientUserId)
+          .map((n) => ({ ...n }))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+      },
+      async createTaskIssueAlerts(input) {
+        if (!input.farmId || !input.taskId) return;
+        for (const recipientUserId of new Set(input.recipientUserIds)) {
+          const dedupeKey = `${input.issueId}#${recipientUserId}`;
+          if (alertKeys.has(dedupeKey)) continue;
+          alertKeys.add(dedupeKey);
+          notificationsList.push({
+            id: randomUUID(),
+            organizationId: input.organizationId,
+            farmId: input.farmId,
+            recipientUserId,
+            title: input.title,
+            createdAt: input.createdAt,
+            read: false,
+            taskId: input.taskId,
+            kind: 'task_issue',
+          });
+        }
+      },
+      async markAsRead(organizationId, recipientUserId, notificationId, accessibleFarmIds, managedFarmIds) {
+        const index = notificationsList.findIndex(
+          (n) =>
+            n.id === notificationId &&
+            n.organizationId === organizationId &&
+            n.recipientUserId === recipientUserId,
+        );
+        const found = index >= 0 ? notificationsList[index] : undefined;
+        if (!found) throw errors.notFound();
+        if (found.kind === 'task_issue') {
+          if (
+            typeof found.farmId !== 'string' ||
+            found.farmId.length === 0 ||
+            typeof found.taskId !== 'string' ||
+            found.taskId.length === 0 ||
+            !accessibleFarmIds.has(found.farmId) ||
+            !managedFarmIds.has(found.farmId)
+          ) {
+            throw errors.notFound();
+          }
+        } else if (found.farmId !== null && !accessibleFarmIds.has(found.farmId)) {
+          throw errors.notFound();
+        }
+        const updated: Notification = { ...found, read: true };
+        notificationsList[index] = updated;
+        return { ...updated };
       },
     },
     weatherRules: {

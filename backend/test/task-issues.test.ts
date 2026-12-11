@@ -3,6 +3,7 @@ import { createFixtureRepositories, loadFixtures } from '../src/adapters/memory/
 import { unavailableRepositories } from '../src/adapters/unavailable.js';
 import { createApp } from '../src/app.js';
 import { demoWeatherProvider } from '../src/modules/weather/demo-provider.js';
+import { silentLogger } from '../src/shared/logger.js';
 import {
   ADMIN_A,
   ADMIN_B,
@@ -338,5 +339,243 @@ describe('Signalements de souci sur une tâche (API locale)', () => {
     expect(tasksNoAdapter.status).toBe(200);
     const issuesNoAdapter = await call(appWithoutIssues, issuesPath, { userId: MANAGER_HT_CE });
     expect(issuesNoAdapter.status).toBe(501);
+  });
+
+  it('émet une alerte interne unique aux manager/admin de la ferme sans détail privé, sans doublon sur rejeu, et supporte lu/non lu', async () => {
+    const { app } = await buildLocalApp();
+    const issuesPath = farmPath(FARM_HT, `tasks/${TASK_HT_1}/issues`);
+    const notificationsPath = `/v1/organizations/00000000-0000-4000-8000-000000000001/notifications`;
+
+    // Création d'un signalement bloquant contenant un détail privé sensible.
+    const secretDetail = 'Code coffre local 987654 — fuite pompe nord';
+    const created = await call(app, issuesPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'notif-issue-1' },
+      body: { description: secretDetail, severity: 'high', isBlocking: true },
+    });
+    expect(created.status).toBe(201);
+
+    // Rejeu idempotent -> ne doit créer aucun doublon de notification.
+    const replay = await call(app, issuesPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'notif-issue-1' },
+      body: { description: secretDetail, severity: 'high', isBlocking: true },
+    });
+    expect(replay.status).toBe(200);
+
+    // Manager et Admin de la ferme reçoivent chacun exactement 1 alerte non lue, sans aucun détail privé.
+    for (const reviewerId of [MANAGER_HT_CE, ADMIN_A]) {
+      const res = await call(app, notificationsPath, { userId: reviewerId });
+      expect(res.status).toBe(200);
+      const alerts = (
+        body(res).items as Array<{
+          id: string;
+          farmId: string | null;
+          taskId?: string;
+          kind?: string;
+          title: string;
+          read: boolean;
+        }>
+      ).filter((n) => n.kind === 'task_issue');
+      expect(alerts).toHaveLength(1);
+      const alert = alerts[0];
+      if (!alert) throw new Error('Alerte attendue');
+      expect(alert.farmId).toBe(FARM_HT);
+      expect(alert.taskId).toBe(TASK_HT_1);
+      expect(alert.read).toBe(false);
+      expect(alert.title).not.toContain('987654');
+      expect(alert.title).not.toContain('pompe');
+      expect(alert.title).not.toContain(EMPLOYEE_HT);
+    }
+
+    // L'employé assigné et l'employé d'une autre ferme ne reçoivent aucune alerte task_issue.
+    for (const nonManagerId of [EMPLOYEE_HT, EMPLOYEE_CE]) {
+      const res = await call(app, notificationsPath, { userId: nonManagerId });
+      expect(res.status).toBe(200);
+      const alerts = (body(res).items as Array<{ kind?: string }>).filter((n) => n.kind === 'task_issue');
+      expect(alerts).toHaveLength(0);
+    }
+
+    // Autre organisation -> 404.
+    const otherOrgRes = await call(app, notificationsPath, { userId: ADMIN_B });
+    expect(otherOrgRes.status).toBe(404);
+
+    // Marquage lu par le manager -> 200 (read: true) ; refus 404 pour un autre utilisateur.
+    const managerNotifs = await call(app, notificationsPath, { userId: MANAGER_HT_CE });
+    const managerAlert = (body(managerNotifs).items as Array<{ id: string; kind?: string }>).find(
+      (n) => n.kind === 'task_issue',
+    );
+    if (!managerAlert) throw new Error('Alerte manager attendue');
+
+    const foreignMark = await call(app, `${notificationsPath}/${managerAlert.id}/read`, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+    });
+    expect(foreignMark.status).toBe(404);
+
+    const marked = await call(app, `${notificationsPath}/${managerAlert.id}/read`, {
+      method: 'POST',
+      userId: MANAGER_HT_CE,
+    });
+    expect(marked.status).toBe(200);
+    expect(body(marked).read).toBe(true);
+  });
+
+  it('rattrapage d’alerte sur rejeu idempotent : dédoublonnage par signalement/destinataire et recalcul des accès actuels', async () => {
+    const data = await loadFixtures();
+    const baseRepos = createFixtureRepositories(data);
+    let failAlerts = true;
+    let revokeManager = false;
+
+    const app = createApp({
+      repositories: {
+        ...baseRepos,
+        organizations: {
+          ...baseRepos.organizations,
+          async listActiveMembershipsForOrganization(organizationId: string) {
+            const fn = baseRepos.organizations.listActiveMembershipsForOrganization;
+            if (!fn) throw new Error('listActiveMembershipsForOrganization manquant');
+            const list = await fn(organizationId);
+            return revokeManager ? list.filter((m) => m.userId !== MANAGER_HT_CE) : list;
+          },
+        },
+        notifications: {
+          ...baseRepos.notifications,
+          async createTaskIssueAlerts(input) {
+            if (failAlerts) {
+              throw new Error('Panne transitoire de création d’alerte');
+            }
+            const fn = baseRepos.notifications.createTaskIssueAlerts;
+            if (!fn) throw new Error('createTaskIssueAlerts manquant');
+            return fn(input);
+          },
+        },
+      },
+      mode: 'local',
+      logger: silentLogger,
+      weather: demoWeatherProvider([]),
+      now: () => FIXED_NOW,
+    });
+
+    const issuesPath = farmPath(FARM_HT, `tasks/${TASK_HT_1}/issues`);
+    const notificationsPath = '/v1/organizations/00000000-0000-4000-8000-000000000001/notifications';
+
+    // 1. Première tentative : le signalement est enregistré mais l'alerte échoue.
+    const first = await call(app, issuesPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'idem-alert-retry-1' },
+      body: {
+        description: 'Fuite sur le tuyau principal.',
+        severity: 'high',
+        isBlocking: true,
+      },
+    });
+    expect(first.status).toBe(500);
+
+    // 2. Le manager perd son accès avant le rejeu ; la panne est résolue.
+    failAlerts = false;
+    revokeManager = true;
+
+    const replay = await call(app, issuesPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'idem-alert-retry-1' },
+      body: {
+        description: 'Fuite sur le tuyau principal.',
+        severity: 'high',
+        isBlocking: true,
+      },
+    });
+    expect(replay.status).toBe(200);
+
+    // L'admin encore autorisé reçoit exactement 1 alerte rattrapée.
+    const adminRes = await call(app, notificationsPath, { userId: ADMIN_A });
+    expect(adminRes.status).toBe(200);
+    const adminAlerts = (body(adminRes).items as Array<{ kind?: string; taskId?: string }>).filter(
+      (n) => n.kind === 'task_issue',
+    );
+    expect(adminAlerts).toHaveLength(1);
+    expect(adminAlerts[0]?.taskId).toBe(TASK_HT_1);
+
+    // Le manager révoqué n'a pas été notifié lors du rejeu.
+    const managerRes = await call(app, notificationsPath, { userId: MANAGER_HT_CE });
+    expect(managerRes.status).toBe(200);
+    const managerAlerts = (body(managerRes).items as Array<{ kind?: string }>).filter(
+      (n) => n.kind === 'task_issue',
+    );
+    expect(managerAlerts).toHaveLength(0);
+
+    // Un second rejeu ne crée aucun doublon pour l'admin.
+    const replay2 = await call(app, issuesPath, {
+      method: 'POST',
+      userId: EMPLOYEE_HT,
+      headers: { 'idempotency-key': 'idem-alert-retry-1' },
+      body: {
+        description: 'Fuite sur le tuyau principal.',
+        severity: 'high',
+        isBlocking: true,
+      },
+    });
+    expect(replay2.status).toBe(200);
+    const adminRes2 = await call(app, notificationsPath, { userId: ADMIN_A });
+    const adminAlerts2 = (body(adminRes2).items as Array<{ kind?: string }>).filter(
+      (n) => n.kind === 'task_issue',
+    );
+    expect(adminAlerts2).toHaveLength(1);
+  });
+
+  it('une alerte task_issue malformée (sans ferme ou sans tâche) n’est jamais exposée ni marquée lue', async () => {
+    const data = await loadFixtures();
+    const malformedNoFarmId = '00000000-0000-4000-8000-000000009901';
+    const malformedNoTaskId = '00000000-0000-4000-8000-000000009902';
+    data.notifications.push(
+      {
+        id: malformedNoFarmId,
+        organizationId: '00000000-0000-4000-8000-000000000001',
+        farmId: null,
+        recipientUserId: MANAGER_HT_CE,
+        title: 'Alerte malformée sans ferme',
+        createdAt: FIXED_NOW.toISOString(),
+        read: false,
+        taskId: TASK_HT_1,
+        kind: 'task_issue',
+      },
+      {
+        id: malformedNoTaskId,
+        organizationId: '00000000-0000-4000-8000-000000000001',
+        farmId: FARM_HT,
+        recipientUserId: MANAGER_HT_CE,
+        title: 'Alerte malformée sans tâche',
+        createdAt: FIXED_NOW.toISOString(),
+        read: false,
+        kind: 'task_issue',
+      },
+    );
+
+    const app = createApp({
+      repositories: createFixtureRepositories(data),
+      mode: 'local',
+      logger: silentLogger,
+      weather: demoWeatherProvider([]),
+      now: () => FIXED_NOW,
+    });
+    const notificationsPath = '/v1/organizations/00000000-0000-4000-8000-000000000001/notifications';
+
+    const listRes = await call(app, notificationsPath, { userId: MANAGER_HT_CE });
+    expect(listRes.status).toBe(200);
+    const ids = (body(listRes).items as Array<{ id: string }>).map((n) => n.id);
+    expect(ids).not.toContain(malformedNoFarmId);
+    expect(ids).not.toContain(malformedNoTaskId);
+
+    for (const badId of [malformedNoFarmId, malformedNoTaskId]) {
+      const readRes = await call(app, `${notificationsPath}/${badId}/read`, {
+        method: 'POST',
+        userId: MANAGER_HT_CE,
+      });
+      expect(readRes.status).toBe(404);
+    }
   });
 });

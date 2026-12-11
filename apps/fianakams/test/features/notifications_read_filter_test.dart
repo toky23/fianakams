@@ -51,6 +51,9 @@ class FakeNotificationsRepository implements NotificationsRepository {
     if (result is AppFailure) throw result;
     return result as List<AppNotification>;
   }
+
+  @override
+  Future<AppNotification?> markAsRead({required String organizationId, required String notificationId}) async => null;
 }
 
 Future<ProviderContainer> pumpNotifications(

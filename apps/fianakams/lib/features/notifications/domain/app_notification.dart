@@ -10,6 +10,8 @@ class AppNotification {
     required this.title,
     required this.createdAt,
     required this.read,
+    this.taskId,
+    this.kind,
   });
 
   factory AppNotification.fromJson(Map<String, dynamic> json) => AppNotification(
@@ -20,6 +22,8 @@ class AppNotification {
     title: json['title'] as String,
     createdAt: DateTime.parse(json['createdAt'] as String),
     read: json['read'] as bool,
+    taskId: json['taskId'] as String?,
+    kind: json['kind'] as String?,
   );
 
   final String id;
@@ -33,4 +37,12 @@ class AppNotification {
   /// Horodatage UTC.
   final DateTime createdAt;
   final bool read;
+
+  /// Identifiant de la tâche concernée (présent uniquement sur les alertes de signalement en API locale).
+  final String? taskId;
+
+  /// Catégorie interne facultative (`task_issue` pour les alertes de signalement).
+  final String? kind;
+
+  bool get isTaskIssueAlert => kind == 'task_issue' && taskId != null && farmId != null;
 }

@@ -5,8 +5,14 @@ import type { Route } from '../../shared/router.js';
 import { UuidSchema } from '../../shared/schemas.js';
 import { AppError, errors } from '../../shared/errors.js';
 import { parseOrThrow } from '../../shared/validation.js';
-import { type FarmContext, canManageFarm, requireFarmAccess } from '../farms/access.js';
+import {
+  type FarmContext,
+  canManageFarm,
+  requireFarmAccess,
+  resolveAccessibleFarms,
+} from '../farms/access.js';
 import type { FarmsRepository } from '../farms/model.js';
+import type { NotificationsRepository } from '../notifications/model.js';
 import type { OrganizationRepository } from '../organization/model.js';
 import {
   ATTACHMENT_URL_TTL_SECONDS,
@@ -91,6 +97,7 @@ export function tasksRoutes(
   now: () => Date = () => new Date(),
   attachments: AttachmentStorage = unavailableAttachmentStorage,
   taskIssues?: TaskIssuesRepository,
+  notifications?: NotificationsRepository,
 ): Route[] {
   function requireTaskIssuesRepository(): TaskIssuesRepository {
     if (!taskIssues) {
@@ -420,6 +427,30 @@ export function tasksRoutes(
           createdAt: now().toISOString(),
           allowCreate: task.status !== 'done' && task.status !== 'cancelled',
         });
+        if (notifications?.createTaskIssueAlerts && organizations.listActiveMembershipsForOrganization) {
+          const memberships = await organizations.listActiveMembershipsForOrganization(organizationId);
+          const recipientUserIds: string[] = [];
+          for (const member of memberships) {
+            const accesses = await resolveAccessibleFarms(farms, member);
+            const farmAccess = accesses.find((a) => a.farm.id === farmId);
+            if (farmAccess && canManageFarm(farmAccess)) {
+              recipientUserIds.push(member.userId);
+            }
+          }
+          if (recipientUserIds.length > 0) {
+            await notifications.createTaskIssueAlerts({
+              organizationId,
+              farmId,
+              taskId,
+              issueId: result.issue.id,
+              recipientUserIds,
+              title: result.issue.isBlocking
+                ? 'Souci bloquant signalé sur une tâche'
+                : 'Souci signalé sur une tâche',
+              createdAt: result.issue.createdAt,
+            });
+          }
+        }
         return jsonResponse(result.created ? 201 : 200, result.issue, request.requestId);
       },
     },

@@ -8,6 +8,7 @@ import '../../../core/ui/fk_card.dart';
 import '../../../core/ui/state_views.dart';
 import '../../farms/presentation/farm_providers.dart';
 import '../../farms/presentation/farm_selector.dart';
+import '../../notifications/presentation/notifications_providers.dart';
 import '../../organization/presentation/organization_providers.dart';
 import '../domain/task_item.dart';
 import '../domain/task_overdue.dart';
@@ -128,6 +129,49 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
         currentUserId: userId,
         isFarmManager: managedFarmIds.contains(task.farmId),
       );
+    }
+
+    final pendingIssueNav = ref.watch(pendingTaskIssueNavigationProvider);
+    if (pendingIssueNav != null && scopeReady && allTasks != null) {
+      final expectedNav = pendingIssueNav;
+      final expectedUserId = currentUserId;
+      final expectedOrgId = organizationId;
+      final targetTask = allTasks
+          .where(
+            (t) =>
+                t.id == expectedNav.taskId &&
+                t.farmId == expectedNav.farmId &&
+                t.organizationId == expectedNav.organizationId,
+          )
+          .firstOrNull;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        // Ne jamais effacer une nouvelle cible arrivée entre-temps.
+        if (ref.read(pendingTaskIssueNavigationProvider) != expectedNav) return;
+        ref.read(pendingTaskIssueNavigationProvider.notifier).clear();
+
+        final latestUserId = ref.read(taskCurrentUserIdProvider);
+        final latestOrgAsync = ref.read(currentOrganizationProvider);
+        final latestOrgId = latestOrgAsync.isLoading || latestOrgAsync.hasError
+            ? null
+            : latestOrgAsync.value?.organization.id;
+        final latestScopeAsync = ref.read(farmScopeProvider);
+        final latestScope = latestScopeAsync.isLoading || latestScopeAsync.hasError ? null : latestScopeAsync.value;
+        final latestManagedFarmIds = latestScope == null
+            ? const <String>{}
+            : latestScope.farms.where((f) => f.isManager).map((f) => f.farm.id).toSet();
+
+        if (latestUserId == null ||
+            latestUserId != expectedUserId ||
+            latestOrgId != expectedOrgId ||
+            targetTask == null ||
+            targetTask.organizationId != latestOrgId ||
+            !ref.read(canUseTaskIssuesProvider) ||
+            !latestManagedFarmIds.contains(targetTask.farmId)) {
+          return;
+        }
+        showTaskIssuesDialog(context, task: targetTask, currentUserId: latestUserId, isFarmManager: true);
+      });
     }
 
     void openReview(TaskItem task) {
