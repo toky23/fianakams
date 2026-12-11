@@ -44,6 +44,17 @@ const TaskPhotoPathParamsSchema = z.object({
   photoId: UuidSchema,
 });
 
+const DownloadPhotoQuerySchema = z.object({
+  revision: z
+    .string()
+    .regex(/^[1-9]\d*$/, 'Numéro de révision invalide.')
+    .transform((value) => Number.parseInt(value, 10))
+    .refine((value) => value >= 1 && value <= TASK_REPORT_MAX_REVISIONS, {
+      message: `La révision doit être comprise entre 1 et ${TASK_REPORT_MAX_REVISIONS}.`,
+    })
+    .optional(),
+});
+
 const IdempotencyHeaderSchema = z.object({
   idempotencyKey: IdempotencyKeySchema,
 });
@@ -269,6 +280,9 @@ export function tasksRoutes(
       auth: true,
       async handler({ request, params, identity }) {
         const { organizationId, farmId, taskId, photoId } = parseOrThrow(TaskPhotoPathParamsSchema, params);
+        const { revision: expectedRevision } = parseOrThrow(DownloadPhotoQuerySchema, {
+          revision: request.query.revision,
+        });
         const context = await requireFarmAccess(organizations, farms, identity, organizationId, farmId);
         const task = (await tasks.listTasks(organizationId, farmId)).find((t) => t.id === taskId);
         if (!task) throw errors.notFound();
@@ -277,7 +291,15 @@ export function tasksRoutes(
             'Seuls le responsable de la ferme et la personne assignée peuvent consulter cette photo.',
           );
         }
-        const { photo } = await requireReportAndPhoto(organizationId, farmId, taskId, photoId);
+        const report = await taskReports.findReportByTask(organizationId, farmId, taskId);
+        if (!report) throw errors.notFound();
+        if (expectedRevision !== undefined && report.revision !== expectedRevision) {
+          throw errors.conflict(
+            'Ce compte rendu a été mis à jour vers une nouvelle révision. Rechargez-le avant de consulter ses photos.',
+          );
+        }
+        const photo = report.photos.find((item) => item.id === photoId);
+        if (!photo) throw errors.notFound();
         if (photo.status !== 'ready') {
           throw errors.conflict('La pièce jointe photo n’est pas encore prête pour la consultation.');
         }

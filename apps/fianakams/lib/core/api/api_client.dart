@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,7 +31,7 @@ class BearerTokenInterceptor extends Interceptor {
 
 /// Client HTTP du contrat `contracts/openapi.yaml`. Convertit toute erreur en [AppFailure].
 class ApiClient {
-  ApiClient(this._dio, {Dio? binaryDio, BinaryPutTransport? webBinaryPut})
+  ApiClient(this._dio, {Dio? binaryDio, BinaryPutTransport? webBinaryPut, BinaryGetTransport? webBinaryGet})
     : _binaryDio =
           binaryDio ??
           Dio(
@@ -39,7 +42,8 @@ class ApiClient {
               responseType: ResponseType.plain,
             ),
           ),
-      _webBinaryPut = webBinaryPut ?? createWebBinaryPutTransport();
+      _webBinaryPut = webBinaryPut ?? createWebBinaryPutTransport(),
+      _webBinaryGet = webBinaryGet ?? createWebBinaryGetTransport();
 
   factory ApiClient.create({
     required Uri baseUrl,
@@ -64,6 +68,7 @@ class ApiClient {
   final Dio _dio;
   final Dio _binaryDio;
   final BinaryPutTransport? _webBinaryPut;
+  final BinaryGetTransport? _webBinaryGet;
 
   Uri? get apiBaseUrl => _dio.options.baseUrl.isEmpty ? null : Uri.tryParse(_dio.options.baseUrl);
 
@@ -102,9 +107,18 @@ class ApiClient {
     return isLoopbackHost(uploadUri.host) && uploadUri.port > 0;
   }
 
-  Future<Map<String, dynamic>> getJson(String path, {Map<String, String>? query}) async {
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    Map<String, String>? query,
+    BinaryRequestCancelToken? cancelToken,
+  }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw const NetworkFailure();
+    }
+    final dioCancel = cancelToken == null ? null : CancelToken();
+    cancelToken?.onCancel(() => dioCancel?.cancel('cancelled'));
     try {
-      final response = await _dio.get<Object?>(path, queryParameters: query);
+      final response = await _dio.get<Object?>(path, queryParameters: query, cancelToken: dioCancel);
       final data = response.data;
       if (data is Map<String, dynamic>) return data;
       throw const ServerFailure();
@@ -196,6 +210,121 @@ class ApiClient {
     } on DioException catch (error) {
       throw _toFailure(error);
     }
+  }
+
+  /// Télécharge des octets binaires depuis une URL présignée locale (stockage privé PR 26)
+  /// sans jamais transmettre de jeton Bearer ni d'en-tête d'identité applicative :
+  /// - valide strictement le schéma et l'origine loopback locale attendue ;
+  /// - refuse toute redirection 3xx (`redirect: 'error'` sur Web, `followRedirects: false` hors Web) ;
+  /// - borne le flux **avant** accumulation en mémoire (`Content-Length` puis lecture par morceaux)
+  ///   et annule immédiatement le flux si [maxBytes] est dépassé ou si [cancelToken] est annulé ;
+  /// - convertit toute coupure réseau après réception des en-têtes en [AppFailure].
+  Future<Uint8List> getBinary(Uri url, {required int maxBytes, BinaryRequestCancelToken? cancelToken}) async {
+    if (maxBytes <= 0 || !isAllowedUploadUri(uploadUri: url, apiBaseUrl: apiBaseUrl)) {
+      throw const ServerFailure();
+    }
+    if (cancelToken?.isCancelled ?? false) {
+      throw const NetworkFailure();
+    }
+    final webTransport = _webBinaryGet;
+    if (webTransport != null) {
+      return webTransport(url: url, maxBytes: maxBytes, cancelToken: cancelToken);
+    }
+    final dioCancel = CancelToken();
+    cancelToken?.onCancel(() => dioCancel.cancel('cancelled'));
+    try {
+      final response = await _binaryDio.getUri<ResponseBody>(
+        url,
+        cancelToken: dioCancel,
+        options: Options(
+          responseType: ResponseType.stream,
+          followRedirects: false,
+          maxRedirects: 0,
+          validateStatus: (status) => status != null && status >= 200 && status < 300,
+        ),
+      );
+      final body = response.data;
+      if (body == null) {
+        dioCancel.cancel('empty-body');
+        throw const ServerFailure();
+      }
+      final rawContentLength = response.headers.value('content-length')?.trim();
+      if (rawContentLength != null && rawContentLength.isNotEmpty) {
+        final declared = int.tryParse(rawContentLength);
+        if (declared == null || declared <= 0 || declared > maxBytes) {
+          dioCancel.cancel('content-length-exceeded');
+          await body.stream.listen((_) {}, onError: (_) {}).cancel();
+          throw const ServerFailure();
+        }
+      }
+      return await _readBoundedStream(
+        stream: body.stream,
+        maxBytes: maxBytes,
+        dioCancel: dioCancel,
+        cancelToken: cancelToken,
+      );
+    } on AppFailure {
+      rethrow;
+    } on DioException catch (error) {
+      throw _toFailure(error);
+    } catch (_) {
+      throw const NetworkFailure();
+    }
+  }
+
+  Future<Uint8List> _readBoundedStream({
+    required Stream<Uint8List> stream,
+    required int maxBytes,
+    required CancelToken dioCancel,
+    BinaryRequestCancelToken? cancelToken,
+  }) {
+    final completer = Completer<Uint8List>();
+    final builder = BytesBuilder(copy: false);
+    var totalBytes = 0;
+    late final StreamSubscription<Uint8List> subscription;
+
+    void fail(AppFailure failure) {
+      if (completer.isCompleted) return;
+      if (!dioCancel.isCancelled) dioCancel.cancel('stream-aborted');
+      unawaited(subscription.cancel());
+      completer.completeError(failure);
+    }
+
+    subscription = stream.listen(
+      (chunk) {
+        if (completer.isCompleted) return;
+        if (cancelToken?.isCancelled ?? false) {
+          fail(const NetworkFailure());
+          return;
+        }
+        if (chunk.isEmpty) return;
+        if (totalBytes + chunk.length > maxBytes) {
+          fail(const ServerFailure());
+          return;
+        }
+        builder.add(chunk);
+        totalBytes += chunk.length;
+      },
+      onError: (Object error, StackTrace _) {
+        fail(error is AppFailure ? error : const NetworkFailure());
+      },
+      onDone: () {
+        if (completer.isCompleted) return;
+        if (cancelToken?.isCancelled ?? false) {
+          completer.completeError(const NetworkFailure());
+          return;
+        }
+        if (totalBytes == 0) {
+          completer.completeError(const ServerFailure());
+          return;
+        }
+        completer.complete(builder.takeBytes());
+      },
+      cancelOnError: true,
+    );
+
+    cancelToken?.onCancel(() => fail(const NetworkFailure()));
+    return completer.future;
   }
 
   /// Parcourt toutes les pages d'une liste paginée par curseur.

@@ -539,6 +539,16 @@ paths:
         - $ref: '#/components/parameters/FarmId'
         - $ref: '#/components/parameters/TaskId'
         - $ref: '#/components/parameters/PhotoId'
+        - name: revision
+          in: query
+          required: false
+          description: |
+            Numéro de révision courante attendu par l'écran de consultation. Si renseigné et
+            différent de la révision courante du compte rendu, le serveur répond 409 Conflict.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
       responses:
         '200':
           description: Lien signé de lecture privée à durée de vie courte.
